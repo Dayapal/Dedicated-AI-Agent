@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment files & secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# User data, uploads & browser sessions
+data/
+uploads/
+*.pdf
+
+# Logs & caches
+logs/
+*.log
+npm-debug.log*
+.eslintcache
+coverage/
+.vitest/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json

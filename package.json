@@ -1,0 +1,37 @@
+{
+  "name": "careerpilot-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CareerPilot AI — Dedicated Personal AI Job Search & Application Assistant",
+  "workspaces": [
+    "shared",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n SHARED,API,WEB -c cyan,green,magenta \"npm run build:shared -- --watch\" \"npm --workspace=backend run dev\" \"npm --workspace=frontend run dev\"",
+    "build": "npm run build:shared && npm --workspace=backend run build && npm --workspace=frontend run build",
+    "build:shared": "npm --workspace=shared run build",
+    "typecheck": "npm --workspace=shared run typecheck && npm --workspace=backend run typecheck && npm --workspace=frontend run typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm --workspace=shared run test && npm --workspace=backend run test && npm --workspace=frontend run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "concurrently": "^9.1.0",
+    "eslint": "^9.17.0",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "eslint-plugin-react-refresh": "^0.4.16",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.19.0"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}

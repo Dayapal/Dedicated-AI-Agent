@@ -1,0 +1,415 @@
+import { z } from "zod";
+
+export const apiErrorSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+  details: z.array(z.unknown()).optional(),
+});
+
+export type ApiErrorPayload = z.infer<typeof apiErrorSchema>;
+
+export interface ApiSuccessResponse<T> {
+  success: true;
+  data: T;
+  meta?: Record<string, unknown>;
+}
+
+export interface ApiErrorResponse {
+  success: false;
+  error: ApiErrorPayload;
+}
+
+export type ApiResponse<T> = ApiSuccessResponse<T> | ApiErrorResponse;
+
+export const serviceStatusSchema = z.enum(["connected", "disconnected", "not_configured"]);
+export type ServiceStatus = z.infer<typeof serviceStatusSchema>;
+
+export const healthResponseDataSchema = z.object({
+  service: z.literal("careerpilot-backend"),
+  status: z.enum(["ok", "degraded"]),
+  phase: z.number().int().min(1).max(16),
+  timestamp: z.string(),
+  uptimeSeconds: z.number(),
+  environment: z.string(),
+  database: z.object({
+    status: serviceStatusSchema,
+    name: z.string().nullable(),
+  }),
+  integrations: z.object({
+    gemini: serviceStatusSchema,
+    googleOAuth: serviceStatusSchema,
+    redis: serviceStatusSchema,
+  }),
+});
+
+export type HealthResponseData = z.infer<typeof healthResponseDataSchema>;
+
+export const moduleReadinessSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  path: z.string(),
+  targetPhase: z.number().int().min(1).max(16),
+  status: z.enum(["active", "planned"]),
+  summary: z.string(),
+});
+
+export type ModuleReadiness = z.infer<typeof moduleReadinessSchema>;
+
+export const systemOverviewSchema = z.object({
+  currentPhase: z.number().int(),
+  operatingMode: z.literal("Review Mode"),
+  emergencyStopSupported: z.boolean(),
+  modules: z.array(moduleReadinessSchema),
+});
+
+export type SystemOverviewData = z.infer<typeof systemOverviewSchema>;
+
+// --- Phase 2: Resume Intelligence, Candidate Profile & Preferences ---
+
+export const categorizedSkillsSchema = z.object({
+  frontend: z.array(z.string()).default([]),
+  backend: z.array(z.string()).default([]),
+  database: z.array(z.string()).default([]),
+  deployment: z.array(z.string()).default([]),
+  other: z.array(z.string()).default([]),
+});
+
+export type CategorizedSkills = z.infer<typeof categorizedSkillsSchema>;
+
+export const professionalExperienceItemSchema = z.object({
+  company: z.string().default(""),
+  role: z.string().default(""),
+  location: z.string().default(""),
+  startDate: z.string().default(""),
+  endDate: z.string().default(""),
+  isCurrent: z.boolean().default(false),
+  highlights: z.array(z.string()).default([]),
+});
+
+export const projectItemSchema = z.object({
+  name: z.string().default(""),
+  roleOrContext: z.string().default(""),
+  technologies: z.array(z.string()).default([]),
+  highlights: z.array(z.string()).default([]),
+  url: z.string().default(""),
+});
+
+export const qualificationItemSchema = z.object({
+  title: z.string().default(""),
+  institution: z.string().default(""),
+  year: z.string().default(""),
+  type: z.enum(["qualification", "certification"]).default("qualification"),
+});
+
+export const resumeStructuredDataSchema = z.object({
+  personalDetails: z.object({
+    fullName: z.string().default(""),
+    email: z.string().default(""),
+    phone: z.string().default(""),
+    location: z.string().default(""),
+    headline: z.string().default(""),
+  }),
+  skillsByCategory: categorizedSkillsSchema,
+  professionalExperience: z.array(professionalExperienceItemSchema).default([]),
+  projectsAndAchievements: z.array(projectItemSchema).default([]),
+  qualificationsAndCertifications: z.array(qualificationItemSchema).default([]),
+  links: z.object({
+    portfolioUrl: z.string().default(""),
+    linkedinUrl: z.string().default(""),
+    githubUrl: z.string().default(""),
+    otherUrls: z.array(z.string()).default([]),
+  }),
+});
+
+export type ResumeStructuredData = z.infer<typeof resumeStructuredDataSchema>;
+
+export const resumeVerificationStatusSchema = z.enum(["Pending Review", "Approved", "Archived"]);
+export type ResumeVerificationStatus = z.infer<typeof resumeVerificationStatusSchema>;
+
+export const resumeDtoSchema = z.object({
+  _id: z.string(),
+  versionLabel: z.string(),
+  fileName: z.string(),
+  fileSizeBytes: z.number(),
+  fileSha256: z.string(),
+  extractedRawText: z.string(),
+  structuredData: resumeStructuredDataSchema,
+  verificationStatus: resumeVerificationStatusSchema,
+  isActiveApproved: z.boolean(),
+  parseSource: z.enum(["local-deterministic", "gemini-ai"]),
+  extractionWarning: z.string().nullable().optional(),
+  approvedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type ResumeDto = z.infer<typeof resumeDtoSchema>;
+
+export const updateResumeSchema = z.object({
+  versionLabel: z.string().trim().min(1).max(80).optional(),
+  structuredData: resumeStructuredDataSchema.optional(),
+  verificationStatus: resumeVerificationStatusSchema.optional(),
+});
+
+export type UpdateResumeInput = z.infer<typeof updateResumeSchema>;
+
+export const ctcSchema = z.object({
+  amount: z.number().min(0).nullable().default(null),
+  currency: z.string().trim().min(1).max(10).default("INR"),
+  display: z.string().trim().max(60).default("Not Disclosed"),
+});
+
+export const candidateProfileInputSchema = z.object({
+  fullName: z.string().trim().min(1, "Full name is required").max(120),
+  email: z.string().trim().email("Valid email is required"),
+  mobileNumber: z.string().trim().max(30).default(""),
+  currentLocation: z.string().trim().max(120).default(""),
+  totalProfessionalExperienceYears: z.number().min(0).max(60).default(0),
+  skills: categorizedSkillsSchema,
+  currentCtc: ctcSchema,
+  expectedCtc: ctcSchema,
+  noticePeriodDays: z.number().int().min(0).max(365).default(0),
+  availability: z.string().trim().max(120).default("Immediate"),
+  portfolioUrl: z.string().trim().max(300).default(""),
+  linkedinUrl: z.string().trim().max(300).default(""),
+  githubUrl: z.string().trim().max(300).default(""),
+  workAuthorization: z.string().trim().max(120).default(""),
+});
+
+export type CandidateProfileInput = z.infer<typeof candidateProfileInputSchema>;
+
+export const candidateProfileDtoSchema = candidateProfileInputSchema.extend({
+  _id: z.string(),
+  verifiedAt: z.string().nullable(),
+  updatedAt: z.string(),
+});
+
+export type CandidateProfileDto = z.infer<typeof candidateProfileDtoSchema>;
+
+export const workModeSchema = z.enum(["Remote", "Hybrid", "Onsite"]);
+export const employmentTypeSchema = z.enum(["Full-time", "Contract", "Part-time", "Internship"]);
+
+export const matchingWeightsSchema = z
+  .object({
+    skills: z.number().min(0).max(100),
+    experience: z.number().min(0).max(100),
+    location: z.number().min(0).max(100),
+    role: z.number().min(0).max(100),
+    salary: z.number().min(0).max(100),
+  })
+  .refine((w) => w.skills + w.experience + w.location + w.role + w.salary === 100, {
+    message: "Matching weights must sum to exactly 100%.",
+  });
+
+export const permissionsConfigSchema = z.object({
+  readAnalyze: z.boolean().default(true),
+  prepareApplication: z.boolean().default(true),
+  fillForm: z.boolean().default(false),
+  submitApplication: z.boolean().default(false),
+  createGmailDraft: z.boolean().default(true),
+  createWhatsappDraft: z.boolean().default(true),
+  syncSheets: z.boolean().default(true),
+  runScheduledSearch: z.boolean().default(false),
+});
+
+export const preferencesInputSchema = z.object({
+  preferredRoles: z.array(z.string()).default([]),
+  preferredIndustries: z.array(z.string()).default([]),
+  preferredLocations: z.array(z.string()).default([]),
+  workModes: z.array(workModeSchema).default(["Remote", "Hybrid"]),
+  relocationWilling: z.boolean().default(false),
+  employmentTypes: z.array(employmentTypeSchema).default(["Full-time"]),
+  preferredCompanies: z.array(z.string()).default([]),
+  excludedCompanies: z.array(z.string()).default([]),
+  minimumMatchingScore: z.number().int().min(0).max(100).default(65),
+  maxJobsDaily: z.number().int().min(1).max(200).default(25),
+  matchingWeights: matchingWeightsSchema.default({
+    skills: 40,
+    experience: 25,
+    location: 15,
+    role: 10,
+    salary: 10,
+  }),
+  permissions: permissionsConfigSchema.default({
+    readAnalyze: true,
+    prepareApplication: true,
+    fillForm: false,
+    submitApplication: false,
+    createGmailDraft: true,
+    createWhatsappDraft: true,
+    syncSheets: true,
+    runScheduledSearch: false,
+  }),
+});
+
+export type PreferencesInput = z.infer<typeof preferencesInputSchema>;
+
+export const preferencesDtoSchema = preferencesInputSchema.extend({
+  _id: z.string(),
+  updatedAt: z.string(),
+});
+
+export type PreferencesDto = z.infer<typeof preferencesDtoSchema>;
+
+export const DASHBOARD_MODULES: ModuleReadiness[] = [
+  {
+    id: "dashboard",
+    title: "Dashboard",
+    path: "/",
+    targetPhase: 1,
+    status: "active",
+    summary: "System health, MongoDB connectivity, and phased capability readiness.",
+  },
+  {
+    id: "job-search",
+    title: "Job Search",
+    path: "/job-search",
+    targetPhase: 4,
+    status: "planned",
+    summary: "Authorized ATS discovery (Greenhouse, Lever) and job alert/manual imports.",
+  },
+  {
+    id: "all-jobs",
+    title: "All Jobs",
+    path: "/jobs",
+    targetPhase: 4,
+    status: "planned",
+    summary: "Normalized, deduplicated job database with filters and availability status.",
+  },
+  {
+    id: "job-details",
+    title: "Job Details",
+    path: "/jobs/details",
+    targetPhase: 4,
+    status: "planned",
+    summary: "Full job specification, match breakdown, and application actions.",
+  },
+  {
+    id: "company-research",
+    title: "Company Research",
+    path: "/companies",
+    targetPhase: 6,
+    status: "planned",
+    summary: "Verified public company intelligence and suspicious-employer alerts.",
+  },
+  {
+    id: "hr-contacts",
+    title: "HR Contacts",
+    path: "/contacts",
+    targetPhase: 6,
+    status: "planned",
+    summary: "Verified public recruitment contacts with anti-guessing safeguards.",
+  },
+  {
+    id: "application-queue",
+    title: "Application Queue",
+    path: "/applications/queue",
+    targetPhase: 9,
+    status: "planned",
+    summary: "Prepared cover letters, screening answers, and human review packages.",
+  },
+  {
+    id: "applied-jobs",
+    title: "Applied Jobs",
+    path: "/applications/applied",
+    targetPhase: 10,
+    status: "planned",
+    summary: "Confirmed submitted applications and recruiter outcome tracking.",
+  },
+  {
+    id: "resume-manager",
+    title: "Resume Manager",
+    path: "/resumes",
+    targetPhase: 2,
+    status: "active",
+    summary: "PDF resume upload, local extraction, versioning, and approval gate.",
+  },
+  {
+    id: "candidate-profile",
+    title: "Candidate Profile",
+    path: "/profile",
+    targetPhase: 2,
+    status: "active",
+    summary: "Editable canonical candidate details, CTC, notice period, and job preferences.",
+  },
+  {
+    id: "gmail-drafts",
+    title: "Gmail Drafts",
+    path: "/drafts/gmail",
+    targetPhase: 11,
+    status: "planned",
+    summary: "Personalized Gmail drafts (gmail.compose) with resume attachments.",
+  },
+  {
+    id: "whatsapp-drafts",
+    title: "WhatsApp Drafts",
+    path: "/drafts/whatsapp",
+    targetPhase: 12,
+    status: "planned",
+    summary: "Verified recruitment phone drafts with official wa.me click-to-chat links.",
+  },
+  {
+    id: "interview-tracker",
+    title: "Interview Tracker",
+    path: "/interviews",
+    targetPhase: 14,
+    status: "planned",
+    summary: "Interview schedule, round tracking, and AI-generated prep topics.",
+  },
+  {
+    id: "follow-up-tracker",
+    title: "Follow-up Tracker",
+    path: "/follow-ups",
+    targetPhase: 14,
+    status: "planned",
+    summary: "Due follow-up reminders with auto-stop on rejected/withdrawn roles.",
+  },
+  {
+    id: "google-sheets",
+    title: "Google Sheets Integration",
+    path: "/integrations/google-sheets",
+    targetPhase: 5,
+    status: "planned",
+    summary: "OAuth connection, 10-tab tracker creation, and Mongo-to-Sheets sync.",
+  },
+  {
+    id: "browser-connections",
+    title: "Browser Connections",
+    path: "/integrations/browser",
+    targetPhase: 8,
+    status: "planned",
+    summary: "Dedicated Playwright profiles, manual logins, and domain allowlists.",
+  },
+  {
+    id: "agent-permissions",
+    title: "Agent Permissions",
+    path: "/permissions",
+    targetPhase: 8,
+    status: "planned",
+    summary: "Backend capability toggles, Review Mode defaults, and approval rules.",
+  },
+  {
+    id: "execution-logs",
+    title: "Execution Logs",
+    path: "/logs",
+    targetPhase: 13,
+    status: "planned",
+    summary: "Agent run history, sanitized error summaries, and security audit trail.",
+  },
+  {
+    id: "analytics",
+    title: "Analytics",
+    path: "/analytics",
+    targetPhase: 15,
+    status: "planned",
+    summary: "Conversion funnel, match distributions, and source performance charts.",
+  },
+  {
+    id: "settings",
+    title: "Settings",
+    path: "/settings",
+    targetPhase: 15,
+    status: "planned",
+    summary: "Workspace preferences, schedules, integration readiness, and data deletion.",
+  },
+];
