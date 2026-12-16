@@ -2,7 +2,12 @@ import fs from "node:fs/promises";
 import mongoose from "mongoose";
 import multer from "multer";
 import { Router, type NextFunction, type Request, type Response } from "express";
-import { updateResumeSchema, type ResumeDto } from "@careerpilot/shared";
+import { z } from "zod";
+import {
+  acceptAiProposalInputSchema,
+  updateResumeSchema,
+  type ResumeDto,
+} from "@careerpilot/shared";
 import { getOrCreateLocalOwner } from "../models/User.js";
 import { ResumeModel, type ResumeDocument } from "../models/Resume.js";
 import {
@@ -11,9 +16,17 @@ import {
   saveResumePdfToDisk,
 } from "../agents/resume/pdfExtractor.js";
 import { parseResumeTextLocally } from "../agents/resume/localResumeParser.js";
+import { parseResumeWithAi } from "../agents/resume/resumeAiParser.js";
+import { aiRateLimiter } from "../middleware/security.js";
 import { validateRequest } from "../middleware/validate.js";
 import { AppError } from "../utils/AppError.js";
 import { sendSuccess } from "../utils/apiResponse.js";
+
+const parseResumeBodySchema = z
+  .object({
+    acknowledgeExternalAi: z.boolean().optional(),
+  })
+  .optional();
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -29,6 +42,7 @@ function toResumeDto(doc: ResumeDocument): ResumeDto {
     fileSha256: doc.fileSha256,
     extractedRawText: doc.extractedRawText,
     structuredData: doc.structuredData,
+    aiProposal: doc.aiProposal ?? null,
     verificationStatus: doc.verificationStatus,
     isActiveApproved: doc.isActiveApproved,
     parseSource: doc.parseSource,
@@ -106,6 +120,137 @@ resumesRouter.post(
       });
 
       return sendSuccess(res, toResumeDto(created), 201);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+resumesRouter.post(
+  "/:id/parse",
+  aiRateLimiter,
+  validateRequest({ body: parseResumeBodySchema }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = assertObjectId(req.params.id);
+      const owner = await getOrCreateLocalOwner();
+      const resume = await ResumeModel.findById(id);
+
+      if (!resume) {
+        throw new AppError(404, "RESUME_NOT_FOUND", "Resume version not found.");
+      }
+      if (String(resume.userId) !== String(owner._id)) {
+        throw new AppError(
+          403,
+          "FORBIDDEN_RESUME_ACCESS",
+          "You do not have permission to parse this resume.",
+        );
+      }
+      if (req.body?.acknowledgeExternalAi === false) {
+        throw new AppError(
+          400,
+          "EXTERNAL_AI_CONSENT_REQUIRED",
+          "AI parsing sends extracted resume text to Google Gemini. Please confirm or use the local deterministic parser.",
+        );
+      }
+
+      const { proposal, executionMeta } = await parseResumeWithAi(resume.extractedRawText);
+
+      // Preserve existing extractedRawText, structuredData, verificationStatus, and isActiveApproved.
+      // Store AI output strictly as an unapproved proposal awaiting explicit human review.
+      resume.aiProposal = proposal;
+      resume.markModified("aiProposal");
+      await resume.save();
+
+      return sendSuccess(res, {
+        resume: toResumeDto(resume),
+        proposal,
+        executionMeta,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+resumesRouter.post(
+  "/:id/proposal/accept",
+  validateRequest({ body: acceptAiProposalInputSchema }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = assertObjectId(req.params.id);
+      const owner = await getOrCreateLocalOwner();
+      const resume = await ResumeModel.findById(id);
+
+      if (!resume) {
+        throw new AppError(404, "RESUME_NOT_FOUND", "Resume version not found.");
+      }
+      if (String(resume.userId) !== String(owner._id)) {
+        throw new AppError(
+          403,
+          "FORBIDDEN_RESUME_ACCESS",
+          "You do not have permission to modify this resume.",
+        );
+      }
+      if (!resume.aiProposal) {
+        throw new AppError(400, "NO_AI_PROPOSAL", "No AI proposal exists for this resume.");
+      }
+
+      if (req.body.versionLabel !== undefined) {
+        resume.versionLabel = req.body.versionLabel;
+      }
+
+      resume.structuredData = req.body.structuredData ?? resume.aiProposal.proposedStructuredData;
+      resume.parseSource = "gemini-ai";
+      resume.aiProposal = {
+        ...resume.aiProposal,
+        status: "Accepted",
+      };
+      // Require explicit manual approval after applying AI-generated data.
+      resume.verificationStatus = "Pending Review";
+      resume.isActiveApproved = false;
+      resume.approvedAt = null;
+      resume.markModified("structuredData");
+      resume.markModified("aiProposal");
+
+      await resume.save();
+      return sendSuccess(res, toResumeDto(resume));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+resumesRouter.post(
+  "/:id/proposal/reject",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = assertObjectId(req.params.id);
+      const owner = await getOrCreateLocalOwner();
+      const resume = await ResumeModel.findById(id);
+
+      if (!resume) {
+        throw new AppError(404, "RESUME_NOT_FOUND", "Resume version not found.");
+      }
+      if (String(resume.userId) !== String(owner._id)) {
+        throw new AppError(
+          403,
+          "FORBIDDEN_RESUME_ACCESS",
+          "You do not have permission to modify this resume.",
+        );
+      }
+      if (!resume.aiProposal) {
+        throw new AppError(400, "NO_AI_PROPOSAL", "No AI proposal exists for this resume.");
+      }
+
+      resume.aiProposal = {
+        ...resume.aiProposal,
+        status: "Rejected",
+      };
+      resume.markModified("aiProposal");
+      await resume.save();
+
+      return sendSuccess(res, toResumeDto(resume));
     } catch (err) {
       next(err);
     }

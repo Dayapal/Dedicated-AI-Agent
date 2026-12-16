@@ -1,5 +1,9 @@
 import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
-import type { ResumeStructuredData, ResumeVerificationStatus } from "@careerpilot/shared";
+import type {
+  ResumeAiProposal,
+  ResumeStructuredData,
+  ResumeVerificationStatus,
+} from "@careerpilot/shared";
 
 export interface ResumeDocument extends Document {
   userId: Types.ObjectId;
@@ -10,6 +14,7 @@ export interface ResumeDocument extends Document {
   fileSizeBytes: number;
   extractedRawText: string;
   structuredData: ResumeStructuredData;
+  aiProposal: ResumeAiProposal | null;
   verificationStatus: ResumeVerificationStatus;
   isActiveApproved: boolean;
   parseSource: "local-deterministic" | "gemini-ai";
@@ -31,6 +36,10 @@ const resumeSchema = new Schema<ResumeDocument>(
     structuredData: {
       type: Schema.Types.Mixed,
       required: true,
+    },
+    aiProposal: {
+      type: Schema.Types.Mixed,
+      default: null,
     },
     verificationStatus: {
       type: String,

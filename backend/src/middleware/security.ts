@@ -28,3 +28,18 @@ export const apiRateLimiter: RequestHandler = rateLimit({
     },
   },
 });
+
+export const aiRateLimiter: RequestHandler = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      code: "AI_RATE_LIMIT_EXCEEDED",
+      message: "Too many AI requests. Please wait a minute before triggering another AI operation.",
+      details: [],
+    },
+  },
+});

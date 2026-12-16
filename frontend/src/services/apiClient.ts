@@ -1,10 +1,15 @@
 import type {
+  AcceptAiProposalInput,
+  AiExecutionMeta,
+  AiStatusDto,
+  AiToolDescriptorDto,
   ApiResponse,
   CandidateProfileDto,
   CandidateProfileInput,
   HealthResponseData,
   PreferencesDto,
   PreferencesInput,
+  ResumeAiProposal,
   ResumeDto,
   SystemOverviewData,
   UpdateResumeInput,
@@ -35,6 +40,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const apiClient = {
   getHealth: () => requestJson<HealthResponseData>("/health"),
   getSystemOverview: () => requestJson<SystemOverviewData>("/system/overview"),
+  getAiStatus: () => requestJson<AiStatusDto>("/ai/status"),
+  getAiTools: () => requestJson<AiToolDescriptorDto[]>("/ai/tools"),
 
   listResumes: () => requestJson<ResumeDto[]>("/resumes"),
   uploadResume: (file: File, versionLabel?: string) => {
@@ -48,6 +55,24 @@ export const apiClient = {
       body: form,
     });
   },
+  parseResumeWithAi: (id: string) =>
+    requestJson<{
+      resume: ResumeDto;
+      proposal: ResumeAiProposal;
+      executionMeta: AiExecutionMeta;
+    }>(`/resumes/${id}/parse`, {
+      method: "POST",
+      body: JSON.stringify({ acknowledgeExternalAi: true }),
+    }),
+  acceptResumeAiProposal: (id: string, input: AcceptAiProposalInput) =>
+    requestJson<ResumeDto>(`/resumes/${id}/proposal/accept`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  rejectResumeAiProposal: (id: string) =>
+    requestJson<ResumeDto>(`/resumes/${id}/proposal/reject`, {
+      method: "POST",
+    }),
   updateResume: (id: string, input: UpdateResumeInput) =>
     requestJson<ResumeDto>(`/resumes/${id}`, {
       method: "PATCH",

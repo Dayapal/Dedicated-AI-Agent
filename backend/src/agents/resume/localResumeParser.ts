@@ -1,6 +1,8 @@
 import type { ResumeStructuredData } from "@careerpilot/shared";
 
-const SKILL_CATALOG: Record<keyof ResumeStructuredData["skillsByCategory"], string[]> = {
+type CoreSkillCategory = "frontend" | "backend" | "database" | "deployment" | "other";
+
+const SKILL_CATALOG: Record<CoreSkillCategory, string[]> = {
   frontend: [
     "React",
     "React.js",
@@ -61,7 +63,7 @@ function escapeRegex(input: string): string {
 }
 
 function detectSkills(text: string): ResumeStructuredData["skillsByCategory"] {
-  const result: ResumeStructuredData["skillsByCategory"] = {
+  const result: Record<CoreSkillCategory, string[]> = {
     frontend: [],
     backend: [],
     database: [],
@@ -70,7 +72,7 @@ function detectSkills(text: string): ResumeStructuredData["skillsByCategory"] {
   };
 
   for (const [category, skills] of Object.entries(SKILL_CATALOG) as Array<
-    [keyof ResumeStructuredData["skillsByCategory"], string[]]
+    [CoreSkillCategory, string[]]
   >) {
     for (const skill of skills) {
       const pattern = new RegExp(`(^|[^a-zA-Z0-9])${escapeRegex(skill)}([^a-zA-Z0-9]|$)`, "i");

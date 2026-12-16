@@ -67,9 +67,12 @@ export type SystemOverviewData = z.infer<typeof systemOverviewSchema>;
 // --- Phase 2: Resume Intelligence, Candidate Profile & Preferences ---
 
 export const categorizedSkillsSchema = z.object({
+  languages: z.array(z.string()).optional(),
   frontend: z.array(z.string()).default([]),
   backend: z.array(z.string()).default([]),
   database: z.array(z.string()).default([]),
+  tools: z.array(z.string()).optional(),
+  security: z.array(z.string()).optional(),
   deployment: z.array(z.string()).default([]),
   other: z.array(z.string()).default([]),
 });
@@ -84,14 +87,18 @@ export const professionalExperienceItemSchema = z.object({
   endDate: z.string().default(""),
   isCurrent: z.boolean().default(false),
   highlights: z.array(z.string()).default([]),
+  evidenceExcerpt: z.string().optional(),
+  dateAmbiguous: z.boolean().optional(),
 });
 
 export const projectItemSchema = z.object({
   name: z.string().default(""),
   roleOrContext: z.string().default(""),
+  description: z.string().optional(),
   technologies: z.array(z.string()).default([]),
   highlights: z.array(z.string()).default([]),
   url: z.string().default(""),
+  evidenceExcerpt: z.string().optional(),
 });
 
 export const qualificationItemSchema = z.object({
@@ -99,6 +106,7 @@ export const qualificationItemSchema = z.object({
   institution: z.string().default(""),
   year: z.string().default(""),
   type: z.enum(["qualification", "certification"]).default("qualification"),
+  evidenceExcerpt: z.string().optional(),
 });
 
 export const resumeStructuredDataSchema = z.object({
@@ -108,6 +116,7 @@ export const resumeStructuredDataSchema = z.object({
     phone: z.string().default(""),
     location: z.string().default(""),
     headline: z.string().default(""),
+    summary: z.string().optional(),
   }),
   skillsByCategory: categorizedSkillsSchema,
   professionalExperience: z.array(professionalExperienceItemSchema).default([]),
@@ -123,6 +132,190 @@ export const resumeStructuredDataSchema = z.object({
 
 export type ResumeStructuredData = z.infer<typeof resumeStructuredDataSchema>;
 
+// --- Phase 3: AI Integration & Structured Proposal Review ---
+
+export const aiErrorCategorySchema = z.enum([
+  "AI_DISABLED",
+  "MISSING_API_KEY",
+  "INVALID_CREDENTIALS",
+  "UNSUPPORTED_MODEL",
+  "RATE_LIMIT",
+  "QUOTA_EXHAUSTED",
+  "TIMEOUT",
+  "NETWORK_ERROR",
+  "EMPTY_RESPONSE",
+  "TRUNCATED_RESPONSE",
+  "MALFORMED_JSON",
+  "SCHEMA_VALIDATION_FAILED",
+  "PROVIDER_ERROR",
+  "INPUT_TOO_LARGE",
+  "EMPTY_RESUME_TEXT",
+]);
+
+export type AiErrorCategory = z.infer<typeof aiErrorCategorySchema>;
+
+export const aiTokenUsageSchema = z.object({
+  inputTokens: z.number().int().min(0).nullable(),
+  outputTokens: z.number().int().min(0).nullable(),
+  totalTokens: z.number().int().min(0).nullable(),
+});
+
+export type AiTokenUsage = z.infer<typeof aiTokenUsageSchema>;
+
+export const aiExecutionMetaSchema = z.object({
+  requestId: z.string(),
+  operationName: z.string(),
+  provider: z.string(),
+  model: z.string(),
+  usage: aiTokenUsageSchema.nullable(),
+  durationMs: z.number().min(0),
+  status: z.enum(["success", "failed"]),
+  retryCount: z.number().int().min(0),
+  sanitizedErrorCategory: aiErrorCategorySchema.nullable(),
+  timestamp: z.string(),
+  promptVersion: z.string(),
+});
+
+export type AiExecutionMeta = z.infer<typeof aiExecutionMetaSchema>;
+
+export const aiSupportingExcerptSchema = z.object({
+  section: z.string(),
+  field: z.string(),
+  excerpt: z.string(),
+});
+
+export type AiSupportingExcerpt = z.infer<typeof aiSupportingExcerptSchema>;
+
+const SAFE_RESUME_DATE_PATTERN =
+  /^(\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?|[A-Za-z]{3,9}\s+\d{4}|Present|Current)$/i;
+
+export function isValidResumeDateValue(value: string | null | undefined): boolean {
+  if (!value || value.trim() === "") return true;
+  const trimmed = value.trim();
+  if (/^(unknown|not\s+disclosed|n\/a)$/i.test(trimmed)) return true;
+  return SAFE_RESUME_DATE_PATTERN.test(trimmed);
+}
+
+export const aiResumeExtractionPayloadSchema = z
+  .object({
+    personalDetails: z
+      .object({
+        fullName: z.string().nullable().default(null),
+        email: z.string().nullable().default(null),
+        phone: z.string().nullable().default(null),
+        location: z.string().nullable().default(null),
+        headline: z.string().nullable().default(null),
+        summary: z.string().nullable().default(null),
+      })
+      .strict(),
+    skillsByCategory: z
+      .object({
+        languages: z.array(z.string()).default([]),
+        frontend: z.array(z.string()).default([]),
+        backend: z.array(z.string()).default([]),
+        database: z.array(z.string()).default([]),
+        tools: z.array(z.string()).default([]),
+        security: z.array(z.string()).default([]),
+        deployment: z.array(z.string()).default([]),
+        other: z.array(z.string()).default([]),
+      })
+      .strict(),
+    professionalExperience: z
+      .array(
+        z
+          .object({
+            company: z.string().min(1),
+            role: z.string().min(1),
+            location: z.string().nullable().default(null),
+            startDate: z
+              .string()
+              .nullable()
+              .default(null)
+              .refine((v) => isValidResumeDateValue(v), {
+                message: "Invalid startDate format in professionalExperience",
+              }),
+            endDate: z
+              .string()
+              .nullable()
+              .default(null)
+              .refine((v) => isValidResumeDateValue(v), {
+                message: "Invalid endDate format in professionalExperience",
+              }),
+            isCurrent: z.boolean().default(false),
+            highlights: z.array(z.string()).default([]),
+            evidenceExcerpt: z.string().nullable().default(null),
+            dateAmbiguous: z.boolean().default(false),
+          })
+          .strict(),
+      )
+      .default([]),
+    projectsAndAchievements: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1),
+            roleOrContext: z.string().nullable().default(null),
+            description: z.string().nullable().default(null),
+            technologies: z.array(z.string()).default([]),
+            highlights: z.array(z.string()).default([]),
+            url: z.string().nullable().default(null),
+            evidenceExcerpt: z.string().nullable().default(null),
+          })
+          .strict(),
+      )
+      .default([]),
+    qualificationsAndCertifications: z
+      .array(
+        z
+          .object({
+            title: z.string().min(1),
+            institution: z.string().nullable().default(null),
+            year: z
+              .string()
+              .nullable()
+              .default(null)
+              .refine((v) => isValidResumeDateValue(v), {
+                message: "Invalid year format in qualificationsAndCertifications",
+              }),
+            type: z.enum(["qualification", "certification"]),
+            evidenceExcerpt: z.string().nullable().default(null),
+          })
+          .strict(),
+      )
+      .default([]),
+    links: z
+      .object({
+        portfolioUrl: z.string().nullable().default(null),
+        linkedinUrl: z.string().nullable().default(null),
+        githubUrl: z.string().nullable().default(null),
+        otherUrls: z.array(z.string()).default([]),
+      })
+      .strict(),
+    missingInformation: z.array(z.string()).default([]),
+    ambiguousInformation: z.array(z.string()).default([]),
+    supportingExcerpts: z.array(aiSupportingExcerptSchema.strict()).default([]),
+  })
+  .strict();
+
+export type AiResumeExtractionPayload = z.infer<typeof aiResumeExtractionPayloadSchema>;
+
+export const resumeAiProposalSchema = z.object({
+  status: z.enum(["Pending Review", "Accepted", "Rejected"]),
+  proposedStructuredData: resumeStructuredDataSchema,
+  missingInformation: z.array(z.string()).default([]),
+  ambiguousInformation: z.array(z.string()).default([]),
+  unsupportedWarnings: z.array(z.string()).default([]),
+  supportingExcerpts: z.array(aiSupportingExcerptSchema).default([]),
+  promptVersion: z.string(),
+  provider: z.string(),
+  model: z.string(),
+  parsedAt: z.string(),
+  usage: aiTokenUsageSchema.nullable().default(null),
+  requestId: z.string(),
+});
+
+export type ResumeAiProposal = z.infer<typeof resumeAiProposalSchema>;
+
 export const resumeVerificationStatusSchema = z.enum(["Pending Review", "Approved", "Archived"]);
 export type ResumeVerificationStatus = z.infer<typeof resumeVerificationStatusSchema>;
 
@@ -134,6 +327,7 @@ export const resumeDtoSchema = z.object({
   fileSha256: z.string(),
   extractedRawText: z.string(),
   structuredData: resumeStructuredDataSchema,
+  aiProposal: resumeAiProposalSchema.nullable().optional(),
   verificationStatus: resumeVerificationStatusSchema,
   isActiveApproved: z.boolean(),
   parseSource: z.enum(["local-deterministic", "gemini-ai"]),
@@ -144,6 +338,39 @@ export const resumeDtoSchema = z.object({
 });
 
 export type ResumeDto = z.infer<typeof resumeDtoSchema>;
+
+export const aiStatusDtoSchema = z.object({
+  aiEnabled: z.boolean(),
+  configured: z.boolean(),
+  ready: z.boolean(),
+  provider: z.string(),
+  model: z.string(),
+  timeoutMs: z.number().int(),
+  maxRetries: z.number().int(),
+  maxOutputTokens: z.number().int(),
+  externalDisclosure: z.string(),
+});
+
+export type AiStatusDto = z.infer<typeof aiStatusDtoSchema>;
+
+export const acceptAiProposalInputSchema = z.object({
+  versionLabel: z.string().trim().min(1).max(80).optional(),
+  structuredData: resumeStructuredDataSchema.optional(),
+});
+
+export type AcceptAiProposalInput = z.infer<typeof acceptAiProposalInputSchema>;
+
+export const aiToolDescriptorDtoSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  permissionRequirement: z.string(),
+  status: z.enum(["active", "planned"]),
+  targetPhase: z.number().int().min(1).max(16),
+  readOnly: z.boolean(),
+  auditCategory: z.string(),
+});
+
+export type AiToolDescriptorDto = z.infer<typeof aiToolDescriptorDtoSchema>;
 
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
