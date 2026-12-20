@@ -1,6 +1,6 @@
 import request from "supertest";
-import mongoose from "mongoose";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import * as dbConfig from "../src/config/db.js";
 
 let app: ReturnType<(typeof import("../src/app.js"))["createApp"]>;
 
@@ -24,14 +24,16 @@ describe("API v1 health & system endpoints", () => {
   });
 
   it("returns 200 ok when MongoDB connection is active", async () => {
-    const spy = vi.spyOn(mongoose.connection, "readyState", "get").mockReturnValue(1);
+    const spy = vi
+      .spyOn(dbConfig, "getDatabaseHealth")
+      .mockReturnValue({ status: "connected", name: "careerpilot_test" });
     const res = await request(app).get("/api/v1/health");
     spy.mockRestore();
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.status).toBe("ok");
-    expect(res.body.data.phase).toBe(7);
+    expect(res.body.data.phase).toBe(8);
     expect(res.body.data.database.status).toBe("connected");
   });
 

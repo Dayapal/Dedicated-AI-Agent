@@ -59,6 +59,7 @@ export const systemOverviewSchema = z.object({
   currentPhase: z.number().int(),
   operatingMode: z.literal("Review Mode"),
   emergencyStopSupported: z.boolean(),
+  emergencyStopActive: z.boolean().optional(),
   modules: z.array(moduleReadinessSchema),
 });
 
@@ -932,6 +933,104 @@ export const aiMatchNarrativeSchema = z
   .strict();
 export type AiMatchNarrative = z.infer<typeof aiMatchNarrativeSchema>;
 
+// --- Phase 8: Browser Authorization, Allowlists & Emergency Stop ---
+
+export const browserPlatformSchema = z.enum([
+  "browser_mock",
+  "browser_ats",
+  "browser_linkedin",
+  "browser_naukri",
+  "browser_instahyre",
+  "browser_workindia",
+]);
+export type BrowserPlatform = z.infer<typeof browserPlatformSchema>;
+
+export const browserActionSchema = z.enum([
+  "view_posting",
+  "fill_form",
+  "upload_resume",
+  "submit_with_approval",
+]);
+export type BrowserAction = z.infer<typeof browserActionSchema>;
+
+export const browserIntegrationStatusSchema = z.enum([
+  "Connected",
+  "Disconnected",
+  "Expired",
+  "Paused",
+]);
+export type BrowserIntegrationStatus = z.infer<typeof browserIntegrationStatusSchema>;
+
+export const browserSessionDtoSchema = z.object({
+  _id: z.string(),
+  provider: browserPlatformSchema,
+  label: z.string(),
+  status: browserIntegrationStatusSchema,
+  profilePath: z.string(),
+  allowedDomains: z.array(z.string()),
+  permittedActions: z.array(browserActionSchema),
+  isActiveContextOpen: z.boolean(),
+  defaultLoginUrl: z.string(),
+  policyNote: z.string(),
+  lastVerifiedAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type BrowserSessionDto = z.infer<typeof browserSessionDtoSchema>;
+
+export const authorizeBrowserInputSchema = z.object({
+  loginUrl: optionalUrlString,
+  allowedDomains: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
+  permittedActions: z.array(browserActionSchema).optional(),
+  headless: z.boolean().default(false),
+});
+export type AuthorizeBrowserInput = z.infer<typeof authorizeBrowserInputSchema>;
+
+export const verifyBrowserInputSchema = z.object({
+  closeWindow: z.boolean().default(true),
+  markStatus: z.enum(["Connected", "Expired", "Paused"]).default("Connected"),
+});
+export type VerifyBrowserInput = z.infer<typeof verifyBrowserInputSchema>;
+
+export const updateBrowserPolicyInputSchema = z.object({
+  allowedDomains: z.array(z.string().trim().min(1).max(160)).min(1).max(20),
+  permittedActions: z.array(browserActionSchema),
+});
+export type UpdateBrowserPolicyInput = z.infer<typeof updateBrowserPolicyInputSchema>;
+
+export const checkBrowserNavigationInputSchema = z.object({
+  url: z.string().trim().url("Must be a valid http(s) URL"),
+  inspectLivePage: z.boolean().default(false),
+});
+export type CheckBrowserNavigationInput = z.infer<typeof checkBrowserNavigationInputSchema>;
+
+export const browserPauseReasonSchema = z.enum([
+  "NONE",
+  "DOMAIN_BLOCKED",
+  "EMERGENCY_STOP",
+  "AUTH_EXPIRED",
+  "OTP_2FA",
+  "CAPTCHA",
+  "PERMISSION_DENIED",
+]);
+export type BrowserPauseReason = z.infer<typeof browserPauseReasonSchema>;
+
+export const browserNavigationCheckResultSchema = z.object({
+  allowed: z.boolean(),
+  finalUrl: z.string().nullable(),
+  pauseReason: browserPauseReasonSchema,
+  detail: z.string(),
+});
+export type BrowserNavigationCheckResult = z.infer<typeof browserNavigationCheckResultSchema>;
+
+export const emergencyStatusDtoSchema = z.object({
+  emergencyStopActive: z.boolean(),
+  activeBrowserContexts: z.number().int().min(0),
+  closedContextsCount: z.number().int().min(0).optional(),
+  updatedAt: z.string(),
+});
+export type EmergencyStatusDto = z.infer<typeof emergencyStatusDtoSchema>;
+
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
   structuredData: resumeStructuredDataSchema.optional(),
@@ -1164,7 +1263,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Browser Connections",
     path: "/integrations/browser",
     targetPhase: 8,
-    status: "planned",
+    status: "active",
     summary: "Dedicated Playwright profiles, manual logins, and domain allowlists.",
   },
   {
@@ -1172,7 +1271,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Agent Permissions",
     path: "/permissions",
     targetPhase: 8,
-    status: "planned",
+    status: "active",
     summary: "Backend capability toggles, Review Mode defaults, and approval rules.",
   },
   {

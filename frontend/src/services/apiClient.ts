@@ -4,12 +4,18 @@ import type {
   AiStatusDto,
   AiToolDescriptorDto,
   ApiResponse,
+  AuthorizeBrowserInput,
   BatchEvaluateSummary,
+  BrowserNavigationCheckResult,
+  BrowserPlatform,
+  BrowserSessionDto,
   CandidateProfileDto,
   CandidateProfileInput,
+  CheckBrowserNavigationInput,
   CompanyDto,
   CreateAndResearchCompanyInput,
   CreateRecruiterContactInput,
+  EmergencyStatusDto,
   EvaluateBatchMatchesInput,
   EvaluateMatchInput,
   HealthResponseData,
@@ -31,8 +37,10 @@ import type {
   SheetsStatusDto,
   SheetsSyncResultDto,
   SystemOverviewData,
+  UpdateBrowserPolicyInput,
   UpdateJobInput,
   UpdateResumeInput,
+  VerifyBrowserInput,
   VerifyRecruiterContactInput,
 } from "@careerpilot/shared";
 
@@ -280,4 +288,48 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+
+  updatePermissions: (permissions: Partial<PreferencesInput["permissions"]>) =>
+    requestJson<PreferencesDto>("/preferences/permissions", {
+      method: "PATCH",
+      body: JSON.stringify(permissions),
+    }),
+
+  listBrowserSessions: () => requestJson<BrowserSessionDto[]>("/browser/sessions"),
+  authorizeBrowser: (platform: BrowserPlatform, input: Partial<AuthorizeBrowserInput> = {}) =>
+    requestJson<BrowserSessionDto>(`/browser/authorize/${encodeURIComponent(platform)}`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  verifyBrowserSession: (platform: BrowserPlatform, input: Partial<VerifyBrowserInput> = {}) =>
+    requestJson<BrowserSessionDto>(`/browser/verify/${encodeURIComponent(platform)}`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateBrowserPolicy: (platform: BrowserPlatform, input: UpdateBrowserPolicyInput) =>
+    requestJson<BrowserSessionDto>(`/browser/policy/${encodeURIComponent(platform)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  checkBrowserNavigation: (
+    platform: BrowserPlatform,
+    input: Partial<CheckBrowserNavigationInput>,
+  ) =>
+    requestJson<BrowserNavigationCheckResult>(
+      `/browser/check-navigation/${encodeURIComponent(platform)}`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    ),
+  revokeBrowserSession: (platform: BrowserPlatform) =>
+    requestJson<BrowserSessionDto>(`/browser/revoke/${encodeURIComponent(platform)}`, {
+      method: "POST",
+    }),
+
+  getEmergencyStatus: () => requestJson<EmergencyStatusDto>("/system/emergency-status"),
+  triggerEmergencyStop: () =>
+    requestJson<EmergencyStatusDto>("/system/emergency-stop", { method: "POST" }),
+  resumeEmergencyStop: () =>
+    requestJson<EmergencyStatusDto>("/system/emergency-resume", { method: "POST" }),
 };

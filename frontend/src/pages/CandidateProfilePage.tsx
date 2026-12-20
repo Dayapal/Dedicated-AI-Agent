@@ -657,8 +657,8 @@ export function CandidateProfilePage() {
             Automated submission is currently{" "}
             <strong>{prefs.permissions.submitApplication ? "Enabled" : "Disabled"}</strong> and
             automated browser form-fill is{" "}
-            <strong>{prefs.permissions.fillForm ? "Enabled" : "Disabled"}</strong>. Full permission
-            toggles activate in Phase 8.
+            <strong>{prefs.permissions.fillForm ? "Enabled" : "Disabled"}</strong>. Manage backend
+            capability toggles on the Agent Permissions page.
           </p>
         </div>
 
