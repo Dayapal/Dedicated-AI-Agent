@@ -27,6 +27,7 @@ import type {
   EvaluateMatchInput,
   FillBrowserFormInput,
   GenerateGmailDraftInput,
+  GenerateWhatsappDraftInput,
   HealthResponseData,
   JobAlertImportInput,
   JobDiscoverInput,
@@ -408,5 +409,12 @@ export const apiClient = {
   deleteDraft: (id: string) =>
     requestJson<{ deletedId: string }>(`/drafts/${encodeURIComponent(id)}`, {
       method: "DELETE",
+    }),
+
+  listWhatsappDrafts: () => requestJson<CommunicationDraftDto[]>("/drafts/whatsapp"),
+  generateWhatsappDraft: (jobId: string, input: Partial<GenerateWhatsappDraftInput> = {}) =>
+    requestJson<CommunicationDraftDto>(`/drafts/whatsapp/generate/${encodeURIComponent(jobId)}`, {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 };

@@ -35,8 +35,10 @@ export function DashboardPage() {
             CareerPilot AI — System Foundation
           </h1>
           <p className="text-sm text-slate-600">
-            Phase 11 active: Gmail Drafts integration (`gmail.compose`) with approved PDF resume
-            MIME attachments, manual sent-status tracking, and `Email Drafts` Sheets sync is live.
+            Phase 12 active: WhatsApp click-to-chat drafts (official{" "}
+            <code className="text-xs">wa.me</code> links using verified numbers only), manual
+            sent-status tracking, and <code className="text-xs">WhatsApp Drafts</code> Sheets sync
+            are live.
           </p>
         </div>
         {lastCheckedAt && (

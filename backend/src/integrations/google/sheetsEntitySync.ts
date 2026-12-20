@@ -187,12 +187,50 @@ export function mapDraftToEmailDraftsCells(draft: CommunicationDraftDocument): {
   return { rawRow, hash };
 }
 
+export function mapDraftToWhatsappDraftsCells(draft: CommunicationDraftDocument): {
+  rawRow: string[];
+  hyperlinkCells: Array<{ col: string; value: string }>;
+  hash: string;
+} {
+  const clickUrl = draft.whatsappClickToChatUrl ?? null;
+  const messageStatus =
+    draft.sentStatus === "User Marked Sent" ? "User Marked Sent" : draft.draftStatus;
+  const rawRow: string[] = [
+    sanitizeSheetCell(draft.internalDraftId), // A (0) Message ID
+    sanitizeSheetCell(draft.internalJobId), // B (1) Internal Job ID
+    sanitizeSheetCell(draft.companyName), // C (2) Company Name
+    sanitizeSheetCell(draft.jobTitle), // D (3) Job Title
+    sanitizeSheetCell(draft.recruiterName || "Hiring Team"), // E (4) Recruiter Name
+    sanitizeSheetCell(draft.recipientAddressOrPhone), // F (5) Verified Recruitment Number
+    sanitizeSheetTextPreview(draft.bodyText, 2000), // G (6) Generated Message
+    sanitizeSheetCell(clickUrl ?? "Not Available"), // H (7) WhatsApp Click-to-Chat URL
+    formatDateYmd(draft.createdAt), // I (8) Draft Creation Date
+    sanitizeSheetCell(messageStatus), // J (9) Message Status
+    formatDateYmd(draft.contactedAt), // K (10) Contacted Date
+    sanitizeSheetCell(draft.responseStatus || "No Response"), // L (11) Response Status
+    formatDateYmd(draft.followUpDate), // M (12) Follow-up Date
+    sanitizeSheetCell(draft.notes ?? ""), // N (13) Notes
+  ];
+
+  const hyperlinkCells: Array<{ col: string; value: string }> = [
+    { col: "H", value: buildSafeHyperlinkFormula(clickUrl, "Open WhatsApp") },
+  ];
+
+  const hash = crypto.createHash("sha256").update(JSON.stringify(rawRow)).digest("hex");
+  return { rawRow, hyperlinkCells, hash };
+}
+
 async function syncMappedTabRows(options: {
   adapter: SheetsClientAdapter;
   userId: Types.ObjectId;
   spreadsheetId: string;
-  worksheetName: "Company Research" | "HR and Recruiter Contacts" | "Applied Jobs" | "Email Drafts";
-  entityType: "company" | "contact" | "application" | "emailDraft";
+  worksheetName:
+    | "Company Research"
+    | "HR and Recruiter Contacts"
+    | "Applied Jobs"
+    | "Email Drafts"
+    | "WhatsApp Drafts";
+  entityType: "company" | "contact" | "application" | "emailDraft" | "whatsappDraft";
   lastColLetter: string;
   items: Array<{
     internalId: string;
@@ -354,6 +392,7 @@ export async function syncCompaniesAndContactsTabs(options: {
   contacts: RecruiterContactDocument[];
   jobs: JobDocument[];
   emailDrafts?: CommunicationDraftDocument[];
+  whatsappDrafts?: CommunicationDraftDocument[];
 }): Promise<{ created: number; updated: number }> {
   const jobTitleLookup = new Map<string, string>();
   for (const j of options.jobs) {
@@ -364,6 +403,13 @@ export async function syncCompaniesAndContactsTabs(options: {
   for (const d of options.emailDrafts ?? []) {
     if (d.channel === "gmail" && d.recruiterContactId) {
       emailStatusByContact.set(String(d.recruiterContactId), d.draftStatus);
+    }
+  }
+  const whatsappStatusByContact = new Map<string, string>();
+  for (const d of options.whatsappDrafts ?? []) {
+    if (d.channel === "whatsapp" && d.recruiterContactId) {
+      const status = d.sentStatus === "User Marked Sent" ? "User Marked Sent" : d.draftStatus;
+      whatsappStatusByContact.set(String(d.recruiterContactId), status);
     }
   }
 
@@ -398,6 +444,7 @@ export async function syncCompaniesAndContactsTabs(options: {
         c,
         jobTitleLookup,
         emailStatusByContact.get(String(c._id)) ?? "Not Created",
+        whatsappStatusByContact.get(String(c._id)) ?? "Not Created",
       );
       return {
         internalId: c.internalContactId,
@@ -485,6 +532,32 @@ export async function syncEmailDraftsTab(options: {
         internalId: d.internalDraftId,
         rawRow: mapped.rawRow,
         hyperlinkCells: [],
+        hash: mapped.hash,
+        notes: d.notes ?? "",
+      };
+    }),
+  });
+}
+
+export async function syncWhatsappDraftsTab(options: {
+  adapter: SheetsClientAdapter;
+  userId: Types.ObjectId;
+  spreadsheetId: string;
+  whatsappDrafts: CommunicationDraftDocument[];
+}): Promise<{ created: number; updated: number }> {
+  return syncMappedTabRows({
+    adapter: options.adapter,
+    userId: options.userId,
+    spreadsheetId: options.spreadsheetId,
+    worksheetName: "WhatsApp Drafts",
+    entityType: "whatsappDraft",
+    lastColLetter: "N",
+    items: options.whatsappDrafts.map((d) => {
+      const mapped = mapDraftToWhatsappDraftsCells(d);
+      return {
+        internalId: d.internalDraftId,
+        rawRow: mapped.rawRow,
+        hyperlinkCells: mapped.hyperlinkCells,
         hash: mapped.hash,
         notes: d.notes ?? "",
       };

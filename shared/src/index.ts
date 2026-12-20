@@ -1282,6 +1282,16 @@ export const generateGmailDraftInputSchema = z.object({
 });
 export type GenerateGmailDraftInput = z.infer<typeof generateGmailDraftInputSchema>;
 
+// --- Phase 12: WhatsApp Integration (Click-to-Chat URLs Only) ---
+
+export const generateWhatsappDraftInputSchema = z.object({
+  recipientPhone: z.string().trim().max(40).optional(),
+  recruiterContactId: z.string().trim().optional(),
+  customMessage: z.string().trim().min(10).max(4000).optional(),
+  notes: z.string().max(4000).default(""),
+});
+export type GenerateWhatsappDraftInput = z.infer<typeof generateWhatsappDraftInputSchema>;
+
 export const updateDraftStatusInputSchema = z.object({
   sentStatus: draftSentStatusSchema.optional(),
   responseStatus: z.string().trim().max(120).optional(),
@@ -1490,7 +1500,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "WhatsApp Drafts",
     path: "/drafts/whatsapp",
     targetPhase: 12,
-    status: "planned",
+    status: "active",
     summary: "Verified recruitment phone drafts with official wa.me click-to-chat links.",
   },
   {

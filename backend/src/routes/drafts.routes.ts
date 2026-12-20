@@ -1,5 +1,10 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
-import { generateGmailDraftInputSchema, updateDraftStatusInputSchema } from "@careerpilot/shared";
+import {
+  generateGmailDraftInputSchema,
+  generateWhatsappDraftInputSchema,
+  updateDraftStatusInputSchema,
+} from "@careerpilot/shared";
+import { generateWhatsappDraftForJob } from "../agents/outreach/whatsappDraftAgent.js";
 import {
   generateGmailDraftForJob,
   pushExistingDraftToGmail,
@@ -54,6 +59,36 @@ draftsRouter.post(
       const id = typeof req.params.id === "string" ? req.params.id : "";
       const updated = await pushExistingDraftToGmail(owner._id, id);
       return sendSuccess(res, updated);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+draftsRouter.get("/whatsapp", async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const owner = await getOrCreateLocalOwner();
+    const docs = await CommunicationDraftModel.find({
+      userId: owner._id,
+      channel: "whatsapp",
+    }).sort({ createdAt: -1 });
+    return sendSuccess(res, docs.map(toCommunicationDraftDto));
+  } catch (err) {
+    next(err);
+  }
+});
+
+draftsRouter.post(
+  "/whatsapp/generate/:jobId",
+  requirePermission("createWhatsappDraft"),
+  validateRequest({ body: generateWhatsappDraftInputSchema.optional() }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const owner = await getOrCreateLocalOwner();
+      const jobId = typeof req.params.jobId === "string" ? req.params.jobId : "";
+      const body = generateWhatsappDraftInputSchema.parse(req.body ?? {});
+      const draft = await generateWhatsappDraftForJob(owner._id, jobId, body);
+      return sendSuccess(res, draft, 201);
     } catch (err) {
       next(err);
     }

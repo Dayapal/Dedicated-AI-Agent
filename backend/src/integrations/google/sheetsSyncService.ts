@@ -29,6 +29,7 @@ import {
   syncAppliedJobsTab,
   syncCompaniesAndContactsTabs,
   syncEmailDraftsTab,
+  syncWhatsappDraftsTab,
 } from "./sheetsEntitySync.js";
 import { AppError } from "../../utils/AppError.js";
 import {
@@ -176,6 +177,7 @@ export function mapJobToAllJobsCells(
   linkedMatch?: JobMatchDocument | null,
   linkedApplication?: ApplicationDocument | null,
   linkedEmailDraft?: CommunicationDraftDocument | null,
+  linkedWhatsappDraft?: CommunicationDraftDocument | null,
 ): {
   rawRow: string[];
   hyperlinkCells: Array<{ col: string; value: string }>;
@@ -242,7 +244,13 @@ export function mapJobToAllJobsCells(
       linkedApplication?.resumeVersionLabel ?? linkedMatch?.resumeVersionLabel ?? "",
     ), // AP Resume Version
     sanitizeSheetCell(linkedEmailDraft?.draftStatus ?? "Not Created"), // AQ Email Status
-    "Not Created", // AR WhatsApp Status (Phase 12)
+    sanitizeSheetCell(
+      linkedWhatsappDraft
+        ? linkedWhatsappDraft.sentStatus === "User Marked Sent"
+          ? "User Marked Sent"
+          : linkedWhatsappDraft.draftStatus
+        : "Not Created",
+    ), // AR WhatsApp Status
     "", // AS Follow-up Date (Phase 14)
     "Not Scheduled", // AT Interview Status (Phase 14)
     sanitizeSheetCell(job.jobAvailability), // AU (46)
@@ -484,6 +492,7 @@ export async function synchronizeJobsWithSheets(
       jobMatches,
       applications,
       emailDrafts,
+      whatsappDrafts,
       existingSyncRecords,
     ] = await Promise.all([
       JobModel.find({ userId }).sort({ dateDiscovered: 1, createdAt: 1 }),
@@ -495,6 +504,7 @@ export async function synchronizeJobsWithSheets(
       JobMatchModel.find({ userId }).sort({ evaluatedAt: -1 }),
       ApplicationModel.find({ userId }).sort({ createdAt: 1 }),
       CommunicationDraftModel.find({ userId, channel: "gmail" }).sort({ createdAt: 1 }),
+      CommunicationDraftModel.find({ userId, channel: "whatsapp" }).sort({ createdAt: 1 }),
       SpreadsheetSyncRecordModel.find({
         userId,
         spreadsheetId,
@@ -535,6 +545,10 @@ export async function synchronizeJobsWithSheets(
     for (const draft of emailDrafts) {
       emailDraftByJobId.set(String(draft.jobId), draft);
     }
+    const whatsappDraftByJobId = new Map<string, CommunicationDraftDocument>();
+    for (const draft of whatsappDrafts) {
+      whatsappDraftByJobId.set(String(draft.jobId), draft);
+    }
 
     const recordByInternalId = new Map(
       existingSyncRecords.map((rec) => [rec.entityInternalId, rec]),
@@ -567,6 +581,7 @@ export async function synchronizeJobsWithSheets(
       const linkedMatch = matchByJobId.get(String(job._id)) ?? null;
       const linkedApplication = appByJobId.get(String(job._id)) ?? null;
       const linkedEmailDraft = emailDraftByJobId.get(String(job._id)) ?? null;
+      const linkedWhatsappDraft = whatsappDraftByJobId.get(String(job._id)) ?? null;
 
       // Step 1: Controlled 2-way pull / conflict detection for existing rows
       if (sheetEntry && syncRecord) {
@@ -595,6 +610,7 @@ export async function synchronizeJobsWithSheets(
           linkedMatch,
           linkedApplication,
           linkedEmailDraft,
+          linkedWhatsappDraft,
         );
         const mongoChanged = mappedNow.hash !== syncRecord.lastPushedHash;
 
@@ -639,6 +655,7 @@ export async function synchronizeJobsWithSheets(
         linkedMatch,
         linkedApplication,
         linkedEmailDraft,
+        linkedWhatsappDraft,
       );
 
       if (!sheetEntry) {
@@ -758,6 +775,7 @@ export async function synchronizeJobsWithSheets(
       contacts,
       jobs,
       emailDrafts,
+      whatsappDrafts,
     });
     pushedCreated += entitySyncCounts.created;
     pushedUpdated += entitySyncCounts.updated;
@@ -783,6 +801,15 @@ export async function synchronizeJobsWithSheets(
     });
     pushedCreated += emailDraftSyncCounts.created;
     pushedUpdated += emailDraftSyncCounts.updated;
+
+    const whatsappDraftSyncCounts = await syncWhatsappDraftsTab({
+      adapter,
+      userId,
+      spreadsheetId,
+      whatsappDrafts,
+    });
+    pushedCreated += whatsappDraftSyncCounts.created;
+    pushedUpdated += whatsappDraftSyncCounts.updated;
 
     const syncedAt = new Date();
     syncJob.status = "Completed";
