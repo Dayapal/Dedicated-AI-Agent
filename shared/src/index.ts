@@ -372,6 +372,215 @@ export const aiToolDescriptorDtoSchema = z.object({
 
 export type AiToolDescriptorDto = z.infer<typeof aiToolDescriptorDtoSchema>;
 
+// --- Phase 4: Job Discovery, Normalization & Deduplication ---
+
+export const jobSourceSchema = z.enum([
+  "Greenhouse",
+  "Lever",
+  "CareerPage",
+  "JobAlert",
+  "ManualImport",
+  "Naukri",
+  "LinkedIn",
+  "Instahyre",
+  "WorkIndia",
+  "GoogleJobs",
+]);
+export type JobSource = z.infer<typeof jobSourceSchema>;
+
+export const jobWorkModeSchema = z.enum(["Remote", "Hybrid", "Onsite", "Not Disclosed"]);
+export type JobWorkMode = z.infer<typeof jobWorkModeSchema>;
+
+export const jobEmploymentTypeSchema = z.enum([
+  "Full-time",
+  "Contract",
+  "Part-time",
+  "Internship",
+  "Not Disclosed",
+]);
+export type JobEmploymentType = z.infer<typeof jobEmploymentTypeSchema>;
+
+export const jobAvailabilitySchema = z.enum(["Active", "Closed", "Expired", "Needs Verification"]);
+export type JobAvailability = z.infer<typeof jobAvailabilitySchema>;
+
+export const jobPrioritySchema = z.enum(["High", "Medium", "Low"]);
+export type JobPriority = z.infer<typeof jobPrioritySchema>;
+
+export const jobApplicationStatusSchema = z.enum([
+  "Discovered",
+  "Analyzed",
+  "Ready for Review",
+  "Applied",
+  "Interview Scheduled",
+  "Rejected",
+  "Offer Received",
+  "Follow-up Pending",
+  "Withdrawn",
+]);
+export type JobApplicationStatus = z.infer<typeof jobApplicationStatusSchema>;
+
+export const jobDtoSchema = z.object({
+  _id: z.string(),
+  internalJobId: z.string(),
+  companyName: z.string(),
+  companyWebsite: z.string(),
+  companyCareersPage: z.string(),
+  companyLinkedinUrl: z.string(),
+  jobTitle: z.string(),
+  externalJobId: z.string(),
+  jobSource: jobSourceSchema,
+  jobLocation: z.string(),
+  workMode: jobWorkModeSchema,
+  employmentType: jobEmploymentTypeSchema,
+  minSalary: z.number().nullable(),
+  maxSalary: z.number().nullable(),
+  salaryDisplay: z.string(),
+  salaryCurrency: z.string(),
+  minExperienceYears: z.number().nullable(),
+  maxExperienceYears: z.number().nullable(),
+  requiredExperienceDisplay: z.string(),
+  requiredQualification: z.string(),
+  requiredSkills: z.array(z.string()),
+  preferredSkills: z.array(z.string()),
+  jobDescription: z.string(),
+  jobResponsibilities: z.array(z.string()),
+  jobPostingDate: z.string(),
+  applicationDeadline: z.string(),
+  originalJobUrl: z.string(),
+  directApplicationUrl: z.string(),
+  jobAvailability: jobAvailabilitySchema,
+  priority: jobPrioritySchema,
+  applicationStatus: jobApplicationStatusSchema,
+  dateDiscovered: z.string(),
+  lastVerifiedAt: z.string().nullable(),
+  notes: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type JobDto = z.infer<typeof jobDtoSchema>;
+
+const optionalUrlString = z.preprocess(
+  (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+  z.string().trim().url("Must be a valid http(s) URL").optional(),
+);
+
+export const manualJobImportSchema = z
+  .object({
+    originalJobUrl: optionalUrlString,
+    directApplicationUrl: optionalUrlString,
+    companyName: z.string().trim().max(160).optional(),
+    jobTitle: z.string().trim().max(200).optional(),
+    jobLocation: z.string().trim().max(160).optional(),
+    jobSource: jobSourceSchema.default("ManualImport"),
+    jobDescription: z.string().trim().max(40000).optional(),
+    salaryDisplay: z.string().trim().max(120).optional(),
+    requiredExperienceDisplay: z.string().trim().max(120).optional(),
+    workMode: jobWorkModeSchema.optional(),
+    employmentType: jobEmploymentTypeSchema.optional(),
+    priority: jobPrioritySchema.default("Medium"),
+    fetchUrlMetadata: z.boolean().default(true),
+  })
+  .refine(
+    (data) =>
+      Boolean(
+        data.originalJobUrl ||
+        (data.jobDescription && data.jobDescription.length >= 10) ||
+        (data.jobTitle && data.jobTitle.length >= 2),
+      ),
+    {
+      message: "Provide a job URL, job title, or pasted job description.",
+    },
+  );
+
+export type ManualJobImportInput = z.infer<typeof manualJobImportSchema>;
+
+export const jobAlertImportSchema = z.object({
+  source: jobSourceSchema.default("JobAlert"),
+  content: z
+    .string()
+    .trim()
+    .min(10, "Alert or EML content must be at least 10 characters.")
+    .max(100000, "Alert content exceeds 100,000 character limit."),
+  defaultCompanyName: z.string().trim().max(160).optional(),
+});
+
+export type JobAlertImportInput = z.infer<typeof jobAlertImportSchema>;
+
+export const leverBoardTargetSchema = z.object({
+  handle: z
+    .string()
+    .trim()
+    .regex(
+      /^[a-zA-Z0-9_-]{1,80}$/,
+      "Lever company handle must contain only letters, numbers, - or _.",
+    ),
+  region: z.enum(["us", "eu"]).default("us"),
+});
+
+export const jobDiscoverInputSchema = z
+  .object({
+    greenhouseBoards: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(
+            /^[a-zA-Z0-9_-]{1,80}$/,
+            "Greenhouse board token must contain only letters, numbers, - or _.",
+          ),
+      )
+      .max(20)
+      .default([]),
+    leverCompanies: z.array(leverBoardTargetSchema).max(20).default([]),
+    careerPageUrls: z.array(z.string().trim().url()).max(10).default([]),
+    maxJobs: z.number().int().min(1).max(200).optional(),
+  })
+  .refine(
+    (data) =>
+      data.greenhouseBoards.length > 0 ||
+      data.leverCompanies.length > 0 ||
+      data.careerPageUrls.length > 0,
+    {
+      message: "Specify at least one Greenhouse board, Lever company handle, or Career Page URL.",
+    },
+  );
+
+export type JobDiscoverInput = z.infer<typeof jobDiscoverInputSchema>;
+
+export const updateJobSchema = z.object({
+  priority: jobPrioritySchema.optional(),
+  applicationStatus: jobApplicationStatusSchema.optional(),
+  jobAvailability: jobAvailabilitySchema.optional(),
+  notes: z.string().max(4000).optional(),
+});
+
+export type UpdateJobInput = z.infer<typeof updateJobSchema>;
+
+export const jobListQuerySchema = z.object({
+  search: z.string().trim().max(120).optional(),
+  source: jobSourceSchema.optional(),
+  status: jobApplicationStatusSchema.optional(),
+  availability: jobAvailabilitySchema.optional(),
+  workMode: jobWorkModeSchema.optional(),
+  priority: jobPrioritySchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export type JobListQuery = z.infer<typeof jobListQuerySchema>;
+
+export const jobIngestionSummarySchema = z.object({
+  discovered: z.number().int().min(0),
+  created: z.number().int().min(0),
+  updated: z.number().int().min(0),
+  skipped: z.number().int().min(0),
+  errors: z.array(z.string()),
+  jobs: z.array(jobDtoSchema),
+});
+
+export type JobIngestionSummary = z.infer<typeof jobIngestionSummarySchema>;
+
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
   structuredData: resumeStructuredDataSchema.optional(),
@@ -492,7 +701,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Job Search",
     path: "/job-search",
     targetPhase: 4,
-    status: "planned",
+    status: "active",
     summary: "Authorized ATS discovery (Greenhouse, Lever) and job alert/manual imports.",
   },
   {
@@ -500,7 +709,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "All Jobs",
     path: "/jobs",
     targetPhase: 4,
-    status: "planned",
+    status: "active",
     summary: "Normalized, deduplicated job database with filters and availability status.",
   },
   {
@@ -508,7 +717,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Job Details",
     path: "/jobs/details",
     targetPhase: 4,
-    status: "planned",
+    status: "active",
     summary: "Full job specification, match breakdown, and application actions.",
   },
   {

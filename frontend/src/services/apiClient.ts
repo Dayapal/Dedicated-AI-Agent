@@ -7,17 +7,27 @@ import type {
   CandidateProfileDto,
   CandidateProfileInput,
   HealthResponseData,
+  JobAlertImportInput,
+  JobDiscoverInput,
+  JobDto,
+  JobIngestionSummary,
+  JobListQuery,
+  ManualJobImportInput,
   PreferencesDto,
   PreferencesInput,
   ResumeAiProposal,
   ResumeDto,
   SystemOverviewData,
+  UpdateJobInput,
   UpdateResumeInput,
 } from "@careerpilot/shared";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestEnvelope<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<{ data: T; meta?: Record<string, unknown> }> {
   const isFormData = init?.body instanceof FormData;
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -34,7 +44,12 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(payload.error.message || `API request failed (${response.status})`);
   }
 
-  return payload.data;
+  return { data: payload.data, meta: payload.meta };
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const { data } = await requestEnvelope<T>(path, init);
+  return data;
 }
 
 export const apiClient = {
@@ -99,5 +114,60 @@ export const apiClient = {
     requestJson<PreferencesDto>("/preferences", {
       method: "PUT",
       body: JSON.stringify(input),
+    }),
+
+  listJobs: async (query: Partial<JobListQuery> = {}) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== "") {
+        params.set(key, String(value));
+      }
+    }
+    const qs = params.toString();
+    const { data, meta } = await requestEnvelope<JobDto[]>(`/jobs${qs ? `?${qs}` : ""}`);
+    return {
+      jobs: data,
+      meta: {
+        page: Number(meta?.page ?? 1),
+        limit: Number(meta?.limit ?? 20),
+        total: Number(meta?.total ?? data.length),
+        totalPages: Number(meta?.totalPages ?? 1),
+      },
+    };
+  },
+  getJob: (id: string) => requestJson<JobDto>(`/jobs/${encodeURIComponent(id)}`),
+  discoverJobs: (input: JobDiscoverInput) =>
+    requestJson<JobIngestionSummary>("/jobs/discover", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  importManualJob: (input: ManualJobImportInput) =>
+    requestJson<{ job: JobDto; outcome: "created" | "updated"; warnings: string[] }>(
+      "/jobs/import-manual",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    ),
+  importJobAlert: (input: JobAlertImportInput) =>
+    requestJson<JobIngestionSummary>("/jobs/import-alert", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  verifyJobAvailability: (id: string) =>
+    requestJson<{ job: JobDto; reason: string }>(
+      `/jobs/${encodeURIComponent(id)}/verify-availability`,
+      {
+        method: "POST",
+      },
+    ),
+  updateJob: (id: string, input: UpdateJobInput) =>
+    requestJson<JobDto>(`/jobs/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  deleteJob: (id: string) =>
+    requestJson<{ deletedId: string }>(`/jobs/${encodeURIComponent(id)}`, {
+      method: "DELETE",
     }),
 };

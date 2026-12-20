@@ -3,10 +3,22 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { DASHBOARD_MODULES } from "@careerpilot/shared";
 import { Layout } from "./components/Layout";
 import { DashboardPage } from "./pages/DashboardPage";
+import { JobSearchPage } from "./pages/JobSearchPage";
+import { AllJobsPage } from "./pages/AllJobsPage";
+import { JobDetailsPage } from "./pages/JobDetailsPage";
 import { ResumeManagerPage } from "./pages/ResumeManagerPage";
 import { CandidateProfilePage } from "./pages/CandidateProfilePage";
 import { PhasePlaceholderPage } from "./pages/PhasePlaceholderPage";
 import { useSystemStore } from "./stores/useSystemStore";
+
+const ACTIVE_ROUTES = new Set([
+  "/",
+  "/job-search",
+  "/jobs",
+  "/jobs/details",
+  "/resumes",
+  "/profile",
+]);
 
 export function AppContent() {
   const fetchStatus = useSystemStore((state) => state.fetchStatus);
@@ -19,11 +31,13 @@ export function AppContent() {
     <Layout>
       <Routes>
         <Route path="/" element={<DashboardPage />} />
+        <Route path="/job-search" element={<JobSearchPage />} />
+        <Route path="/jobs" element={<AllJobsPage />} />
+        <Route path="/jobs/details" element={<JobDetailsPage />} />
+        <Route path="/jobs/:id" element={<JobDetailsPage />} />
         <Route path="/resumes" element={<ResumeManagerPage />} />
         <Route path="/profile" element={<CandidateProfilePage />} />
-        {DASHBOARD_MODULES.filter(
-          (m) => m.path !== "/" && m.path !== "/resumes" && m.path !== "/profile",
-        ).map((mod) => (
+        {DASHBOARD_MODULES.filter((m) => !ACTIVE_ROUTES.has(m.path)).map((mod) => (
           <Route key={mod.id} path={mod.path} element={<PhasePlaceholderPage module={mod} />} />
         ))}
         <Route path="*" element={<Navigate to="/" replace />} />

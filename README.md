@@ -2,7 +2,7 @@
 
 **CareerPilot AI** is a dedicated, privacy-first personal AI job search and application assistant built with TypeScript, React, Express, MongoDB, Gemini (`@google/genai`), Playwright, and the official Google Workspace APIs (Google Sheets, Gmail, and OAuth 2.0).
 
-> **Current Status:** **Phase 3 (AI Integration)** — Official `@google/genai` integration, centralized AI service with bounded retries/timeouts/token tracking, strict Zod structured output validation, prompt-injection delimiters, controlled AI tool registry foundation, and Resume Manager AI proposal review UI are active.
+> **Current Status:** **Phase 4 (Job Discovery)** — Official public ATS adapters (Greenhouse & Lever), permitted JSON-LD `JobPosting` career page parser, user-supplied job alert / `.eml` & manual URL/JD imports, SSRF protection, composite deduplication, vacancy availability checks, and Job Search / All Jobs / Job Details pages backed by MongoDB are active.
 
 ---
 

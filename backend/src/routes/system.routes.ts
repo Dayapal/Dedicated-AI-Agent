@@ -6,7 +6,7 @@ export const systemRouter = Router();
 
 systemRouter.get("/overview", (_req, res) => {
   const payload: SystemOverviewData = {
-    currentPhase: 3,
+    currentPhase: 4,
     operatingMode: "Review Mode",
     emergencyStopSupported: false,
     modules: DASHBOARD_MODULES,
