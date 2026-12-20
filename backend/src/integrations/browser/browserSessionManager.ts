@@ -714,6 +714,89 @@ export async function revokePlatformBrowser(
   return toBrowserSessionDto(platform, updated);
 }
 
+export async function openGuardedPlatformContext(
+  userId: Types.ObjectId,
+  platform: BrowserPlatform,
+  options: { headless: boolean; allowedDomains?: string[] },
+): Promise<{
+  context: BrowserContext;
+  allowedDomains: string[];
+  permittedActions: BrowserAction[];
+}> {
+  const user = await UserModel.findById(userId).lean();
+  if (user?.emergencyStopActive) {
+    throw new AppError(
+      423,
+      "EMERGENCY_STOP_ACTIVE",
+      "Emergency Stop is active. Resume system operations before running Playwright.",
+    );
+  }
+
+  const defaults = BROWSER_PLATFORM_CATALOG[platform];
+  const existing = await IntegrationModel.findOne({ userId, provider: platform });
+  const allowedDomains = options.allowedDomains?.length
+    ? normalizeAllowedDomains(options.allowedDomains)
+    : existing?.browserConfig?.allowedDomains?.length
+      ? existing.browserConfig.allowedDomains
+      : defaults.defaultAllowedDomains;
+  const permittedActions = (existing?.browserConfig?.permittedActions ??
+    defaults.defaultActions) as BrowserAction[];
+
+  const prior = activeContexts.get(platform);
+  if (prior) {
+    try {
+      await prior.context.close();
+    } catch {
+      // Ignore already-closed context
+    }
+    activeContexts.delete(platform);
+  }
+
+  const { absoluteDir } = getPlatformProfileDir(platform);
+  await fs.mkdir(absoluteDir, { recursive: true });
+  const launcher = customLauncher ?? defaultPlaywrightLauncher;
+
+  let context: BrowserContextLike;
+  try {
+    context = await launcher(absoluteDir, { headless: options.headless });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to launch Playwright browser.";
+    if (/executable doesn't exist|playwright install/i.test(msg)) {
+      throw new AppError(
+        503,
+        "PLAYWRIGHT_BROWSER_MISSING",
+        "Playwright Chromium binary is not installed yet. Run `npx playwright install chromium` in backend/ and retry.",
+      );
+    }
+    throw err;
+  }
+
+  activeContexts.set(platform, { context, allowedDomains });
+  context.on("close", () => {
+    activeContexts.delete(platform);
+  });
+
+  await attachAllowlistRouteGuard(platform, context);
+
+  return {
+    context: context as unknown as BrowserContext,
+    allowedDomains,
+    permittedActions,
+  };
+}
+
+export async function closeActivePlatformContext(platform: BrowserPlatform): Promise<void> {
+  const active = activeContexts.get(platform);
+  if (active) {
+    activeContexts.delete(platform);
+    try {
+      await active.context.close();
+    } catch {
+      // Ignore already closed
+    }
+  }
+}
+
 export function getActiveBrowserContextCount(): number {
   return activeContexts.size;
 }

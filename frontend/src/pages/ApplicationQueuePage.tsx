@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import type { ApplicationDto, ApplicationQueueStatus } from "@careerpilot/shared";
+import type {
+  ApplicationDto,
+  ApplicationQueueStatus,
+  BrowserFormFillResult,
+} from "@careerpilot/shared";
 import {
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
   FileCheck2,
+  Globe,
   RefreshCw,
   Save,
   Trash2,
@@ -25,6 +30,11 @@ export function ApplicationQueuePage() {
   const [coverDrafts, setCoverDrafts] = useState<Record<string, string>>({});
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, Record<string, string>>>({});
   const [notesDrafts, setNotesDrafts] = useState<Record<string, string>>({});
+  const [fillTargetUrls, setFillTargetUrls] = useState<Record<string, string>>({});
+  const [fillPlatforms, setFillPlatforms] = useState<
+    Record<string, "browser_mock" | "browser_ats">
+  >({});
+  const [fillResults, setFillResults] = useState<Record<string, BrowserFormFillResult>>({});
 
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -139,6 +149,31 @@ export function ApplicationQueuePage() {
       setNotice(`${updated.internalApplicationId} recorded as Applied (User Confirmed).`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to record submission confirmation.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleBrowserFill = async (app: ApplicationDto, submit: boolean) => {
+    setBusyId(app._id);
+    setError(null);
+    setNotice(null);
+    try {
+      const platform = fillPlatforms[app._id] ?? "browser_mock";
+      const customUrl = (fillTargetUrls[app._id] ?? "").trim();
+      const result = await apiClient.fillBrowserForm(app._id, {
+        platform,
+        targetUrl: customUrl || undefined,
+        submit,
+        headless: true,
+      });
+      setFillResults((prev) => ({ ...prev, [app._id]: result }));
+      setNotice(`${app.internalApplicationId}: ${result.status} (${result.detail})`);
+      if (result.submitted) {
+        await loadApplications();
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Playwright form fill failed.");
     } finally {
       setBusyId(null);
     }
@@ -428,6 +463,83 @@ export function ApplicationQueuePage() {
                     placeholder="Personal checklist or manual handoff notes..."
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                   />
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                      <Globe className="h-3.5 w-3.5 text-brand-600" />
+                      Playwright Form Fill Assistant
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label={`Browser platform for ${app.internalApplicationId}`}
+                        value={fillPlatforms[app._id] ?? "browser_mock"}
+                        onChange={(e) =>
+                          setFillPlatforms((prev) => ({
+                            ...prev,
+                            [app._id]: e.target.value as "browser_mock" | "browser_ats",
+                          }))
+                        }
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                      >
+                        <option value="browser_mock">Local Mock Portal</option>
+                        <option value="browser_ats">Permitted ATS</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={busy || hasUnanswered || app.applicationStatus === "Applied"}
+                        onClick={() => void handleBrowserFill(app, false)}
+                        className="rounded-lg border border-brand-200 bg-white px-2.5 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-50"
+                      >
+                        Fill Form (Review Pause)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          hasUnanswered ||
+                          app.applicationStatus === "Applied" ||
+                          app.approvalStatus !== "Approved"
+                        }
+                        onClick={() => void handleBrowserFill(app, true)}
+                        className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        Submit via Browser
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="url"
+                    value={fillTargetUrls[app._id] ?? ""}
+                    onChange={(e) =>
+                      setFillTargetUrls((prev) => ({ ...prev, [app._id]: e.target.value }))
+                    }
+                    placeholder={
+                      targetUrl !== "Not Available"
+                        ? `Target URL override (default: ${targetUrl})`
+                        : "Enter allowlisted target URL (e.g. http://localhost:4100/jobs/demo-role/apply)"
+                    }
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                  />
+                  {fillResults[app._id] && (
+                    <div className="rounded border border-slate-200 bg-white p-2.5 text-xs text-slate-700 space-y-1">
+                      <div>
+                        <strong>{fillResults[app._id]!.status}</strong> (
+                        {fillResults[app._id]!.pauseReason}) — {fillResults[app._id]!.detail}
+                      </div>
+                      {fillResults[app._id]!.unknownFields.length > 0 && (
+                        <div className="text-rose-700">
+                          Unknown fields paused: {fillResults[app._id]!.unknownFields.join(", ")}
+                        </div>
+                      )}
+                      {fillResults[app._id]!.validationErrors.length > 0 && (
+                        <div className="text-rose-700">
+                          Validation errors: {fillResults[app._id]!.validationErrors.join("; ")}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">

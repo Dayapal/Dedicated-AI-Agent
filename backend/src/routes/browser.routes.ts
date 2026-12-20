@@ -3,10 +3,12 @@ import {
   authorizeBrowserInputSchema,
   browserPlatformSchema,
   checkBrowserNavigationInputSchema,
+  fillBrowserFormInputSchema,
   updateBrowserPolicyInputSchema,
   verifyBrowserInputSchema,
   type BrowserPlatform,
 } from "@careerpilot/shared";
+import { fillBrowserApplicationForm } from "../integrations/browser/browserFormAssistant.js";
 import {
   authorizePlatformBrowser,
   checkPlatformBrowserNavigation,
@@ -15,7 +17,7 @@ import {
   updatePlatformBrowserPolicy,
   verifyOrClosePlatformBrowser,
 } from "../integrations/browser/browserSessionManager.js";
-import { requireNotEmergencyStopped } from "../middleware/requirePermission.js";
+import { requireNotEmergencyStopped, requirePermission } from "../middleware/requirePermission.js";
 import { validateRequest } from "../middleware/validate.js";
 import { getOrCreateLocalOwner } from "../models/User.js";
 import { AppError } from "../utils/AppError.js";
@@ -116,3 +118,21 @@ browserRouter.post("/revoke/:platform", async (req: Request, res: Response, next
     next(err);
   }
 });
+
+browserRouter.post(
+  "/fill/:applicationId",
+  requirePermission("fillForm"),
+  validateRequest({ body: fillBrowserFormInputSchema.optional() }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const owner = await getOrCreateLocalOwner();
+      const applicationId =
+        typeof req.params.applicationId === "string" ? req.params.applicationId : "";
+      const body = fillBrowserFormInputSchema.parse(req.body ?? {});
+      const result = await fillBrowserApplicationForm(owner._id, applicationId, body);
+      return sendSuccess(res, result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);

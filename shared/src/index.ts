@@ -1174,6 +1174,57 @@ export const aiCoverLetterDraftSchema = z
   .strict();
 export type AiCoverLetterDraft = z.infer<typeof aiCoverLetterDraftSchema>;
 
+// --- Phase 10: Browser Form Assistance & Mock Portal ---
+
+export const browserFormPauseReasonSchema = z.enum([
+  "REVIEW_GATE",
+  "UNKNOWN_FIELD",
+  "VALIDATION_ERROR",
+  "AUTH_EXPIRED",
+  "OTP_2FA",
+  "CAPTCHA",
+  "DOMAIN_BLOCKED",
+  "EMERGENCY_STOP",
+  "PERMISSION_DENIED",
+  "NONE",
+]);
+export type BrowserFormPauseReason = z.infer<typeof browserFormPauseReasonSchema>;
+
+export const fillBrowserFormInputSchema = z.object({
+  platform: z.enum(["browser_mock", "browser_ats"]).default("browser_mock"),
+  targetUrl: optionalUrlString,
+  submit: z.boolean().default(false),
+  headless: z.boolean().default(true),
+  maxSteps: z.number().int().min(1).max(10).default(5),
+});
+export type FillBrowserFormInput = z.infer<typeof fillBrowserFormInputSchema>;
+
+export const filledFormFieldSummarySchema = z.object({
+  step: z.number().int().min(1),
+  fieldName: z.string(),
+  fieldType: z.string(),
+  valuePreview: z.string(),
+  sourceFact: z.string(),
+});
+export type FilledFormFieldSummary = z.infer<typeof filledFormFieldSummarySchema>;
+
+export const browserFormFillResultSchema = z.object({
+  applicationId: z.string(),
+  internalApplicationId: z.string(),
+  platform: z.enum(["browser_mock", "browser_ats"]),
+  targetUrl: z.string(),
+  status: z.enum(["PausedForReview", "PausedNeedsHandoff", "ValidationFailed", "Submitted"]),
+  pauseReason: browserFormPauseReasonSchema,
+  stepsCompleted: z.number().int().min(0),
+  filledFields: z.array(filledFormFieldSummarySchema),
+  unknownFields: z.array(z.string()),
+  validationErrors: z.array(z.string()),
+  receiptId: z.string().nullable(),
+  submitted: z.boolean(),
+  detail: z.string(),
+});
+export type BrowserFormFillResult = z.infer<typeof browserFormFillResultSchema>;
+
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
   structuredData: resumeStructuredDataSchema.optional(),
@@ -1342,7 +1393,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Applied Jobs",
     path: "/applications/applied",
     targetPhase: 10,
-    status: "planned",
+    status: "active",
     summary: "Confirmed submitted applications and recruiter outcome tracking.",
   },
   {

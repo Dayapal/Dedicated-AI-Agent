@@ -12,6 +12,7 @@ import { GoogleSheetsPage } from "./pages/GoogleSheetsPage";
 import { BrowserConnectionsPage } from "./pages/BrowserConnectionsPage";
 import { AgentPermissionsPage } from "./pages/AgentPermissionsPage";
 import { ApplicationQueuePage } from "./pages/ApplicationQueuePage";
+import { AppliedJobsPage } from "./pages/AppliedJobsPage";
 import { ResumeManagerPage } from "./pages/ResumeManagerPage";
 import { CandidateProfilePage } from "./pages/CandidateProfilePage";
 import { PhasePlaceholderPage } from "./pages/PhasePlaceholderPage";
@@ -30,6 +31,7 @@ const ACTIVE_ROUTES = new Set([
   "/integrations/browser",
   "/permissions",
   "/applications/queue",
+  "/applications/applied",
 ]);
 
 export function AppContent() {
@@ -55,6 +57,7 @@ export function AppContent() {
         <Route path="/integrations/browser" element={<BrowserConnectionsPage />} />
         <Route path="/permissions" element={<AgentPermissionsPage />} />
         <Route path="/applications/queue" element={<ApplicationQueuePage />} />
+        <Route path="/applications/applied" element={<AppliedJobsPage />} />
         {DASHBOARD_MODULES.filter((m) => !ACTIVE_ROUTES.has(m.path)).map((mod) => (
           <Route key={mod.id} path={mod.path} element={<PhasePlaceholderPage module={mod} />} />
         ))}

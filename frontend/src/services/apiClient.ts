@@ -9,6 +9,7 @@ import type {
   ApproveApplicationInput,
   AuthorizeBrowserInput,
   BatchEvaluateSummary,
+  BrowserFormFillResult,
   BrowserNavigationCheckResult,
   BrowserPlatform,
   BrowserSessionDto,
@@ -23,6 +24,7 @@ import type {
   EmergencyStatusDto,
   EvaluateBatchMatchesInput,
   EvaluateMatchInput,
+  FillBrowserFormInput,
   HealthResponseData,
   JobAlertImportInput,
   JobDiscoverInput,
@@ -332,6 +334,11 @@ export const apiClient = {
   revokeBrowserSession: (platform: BrowserPlatform) =>
     requestJson<BrowserSessionDto>(`/browser/revoke/${encodeURIComponent(platform)}`, {
       method: "POST",
+    }),
+  fillBrowserForm: (applicationId: string, input: Partial<FillBrowserFormInput> = {}) =>
+    requestJson<BrowserFormFillResult>(`/browser/fill/${encodeURIComponent(applicationId)}`, {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 
   getEmergencyStatus: () => requestJson<EmergencyStatusDto>("/system/emergency-status"),
