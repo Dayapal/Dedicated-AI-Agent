@@ -17,6 +17,7 @@ import type {
   CandidateProfileInput,
   CheckBrowserNavigationInput,
   ClarifyApplicationInput,
+  CommunicationDraftDto,
   CompanyDto,
   ConfirmSubmittedApplicationInput,
   CreateAndResearchCompanyInput,
@@ -25,6 +26,7 @@ import type {
   EvaluateBatchMatchesInput,
   EvaluateMatchInput,
   FillBrowserFormInput,
+  GenerateGmailDraftInput,
   HealthResponseData,
   JobAlertImportInput,
   JobDiscoverInput,
@@ -47,6 +49,7 @@ import type {
   SystemOverviewData,
   UpdateApplicationInput,
   UpdateBrowserPolicyInput,
+  UpdateDraftStatusInput,
   UpdateJobInput,
   UpdateResumeInput,
   VerifyBrowserInput,
@@ -384,6 +387,26 @@ export const apiClient = {
     }),
   deleteApplication: (id: string) =>
     requestJson<{ deletedId: string }>(`/applications/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  listGmailDrafts: () => requestJson<CommunicationDraftDto[]>("/drafts/gmail"),
+  generateGmailDraft: (jobId: string, input: Partial<GenerateGmailDraftInput> = {}) =>
+    requestJson<CommunicationDraftDto>(`/drafts/gmail/generate/${encodeURIComponent(jobId)}`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  pushGmailDraftRemote: (id: string) =>
+    requestJson<CommunicationDraftDto>(`/drafts/gmail/${encodeURIComponent(id)}/create-remote`, {
+      method: "POST",
+    }),
+  updateDraftStatus: (id: string, input: UpdateDraftStatusInput) =>
+    requestJson<CommunicationDraftDto>(`/drafts/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  deleteDraft: (id: string) =>
+    requestJson<{ deletedId: string }>(`/drafts/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
 };

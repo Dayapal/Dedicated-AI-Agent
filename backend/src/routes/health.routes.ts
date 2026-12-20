@@ -11,7 +11,7 @@ healthRouter.get("/", (_req, res) => {
   const payload: HealthResponseData = {
     service: "careerpilot-backend",
     status: dbHealth.status === "connected" ? "ok" : "degraded",
-    phase: 10,
+    phase: 11,
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.round(process.uptime() * 100) / 100,
     environment: env.NODE_ENV,

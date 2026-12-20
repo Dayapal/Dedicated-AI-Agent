@@ -2,7 +2,7 @@
 
 **CareerPilot AI** is a dedicated, privacy-first personal AI job search and application assistant built with TypeScript, React, Express, MongoDB, Gemini (`@google/genai`), Playwright, and the official Google Workspace APIs (Google Sheets, Gmail, and OAuth 2.0).
 
-> **Current Status:** **Phase 10 (Browser Form Assistance)** — Standalone local `mock-portal/` test site covering all 11 input types + 3-step submission confirmation, Playwright multi-step form filler (`POST /api/v1/browser/fill/:applicationId`) with unknown-field & validation-error pauses and strict `403` submission gates, and the `Applied Jobs` React page are active.
+> **Current Status:** **Phase 11 (Gmail Integration)** — Least-privilege Gmail Drafts (`gmail.compose`) with RFC 2822 multipart MIME approved-PDF resume attachments, manual-only sent-status tracking (`Not Sent` default), OAuth expiry recovery, `Email Drafts` (`A`–`O`) + `All Jobs!AQ` + `HR Contacts!M` Sheets sync, and the `Gmail Drafts` React view are active.
 
 ---
 

@@ -35,8 +35,8 @@ export function DashboardPage() {
             CareerPilot AI — System Foundation
           </h1>
           <p className="text-sm text-slate-600">
-            Phase 10 active: Browser Form Assistance across all 11 input types with mock-portal
-            testing, strict Review Mode submission gates, and Applied Jobs tracking are live.
+            Phase 11 active: Gmail Drafts integration (`gmail.compose`) with approved PDF resume
+            MIME attachments, manual sent-status tracking, and `Email Drafts` Sheets sync is live.
           </p>
         </div>
         {lastCheckedAt && (

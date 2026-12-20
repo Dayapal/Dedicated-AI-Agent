@@ -1225,6 +1225,71 @@ export const browserFormFillResultSchema = z.object({
 });
 export type BrowserFormFillResult = z.infer<typeof browserFormFillResultSchema>;
 
+// --- Phase 11: Gmail Integration (Drafts Only via gmail.compose) ---
+
+export const draftChannelSchema = z.enum(["gmail", "whatsapp"]);
+export type DraftChannel = z.infer<typeof draftChannelSchema>;
+
+export const draftStatusSchema = z.enum([
+  "Prepared",
+  "Created in Gmail",
+  "Ready to Open",
+  "Failed",
+]);
+export type DraftStatus = z.infer<typeof draftStatusSchema>;
+
+export const draftSentStatusSchema = z.enum(["Not Sent", "User Marked Sent"]);
+export type DraftSentStatus = z.infer<typeof draftSentStatusSchema>;
+
+export const communicationDraftDtoSchema = z.object({
+  _id: z.string(),
+  internalDraftId: z.string(),
+  channel: draftChannelSchema,
+  jobId: z.string(),
+  internalJobId: z.string(),
+  companyName: z.string(),
+  jobTitle: z.string(),
+  applicationId: z.string().nullable(),
+  recruiterContactId: z.string().nullable(),
+  recruiterName: z.string(),
+  recipientAddressOrPhone: z.string(),
+  subject: z.string(),
+  bodyText: z.string(),
+  resumeVersionLabel: z.string(),
+  resumeAttached: z.boolean(),
+  gmailDraftId: z.string().nullable(),
+  whatsappClickToChatUrl: z.string().nullable(),
+  draftStatus: draftStatusSchema,
+  sentStatus: draftSentStatusSchema,
+  contactedAt: z.string().nullable(),
+  responseStatus: z.string(),
+  followUpDate: z.string().nullable(),
+  notes: z.string(),
+  lastError: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type CommunicationDraftDto = z.infer<typeof communicationDraftDtoSchema>;
+
+export const generateGmailDraftInputSchema = z.object({
+  recipientEmail: optionalEmailString,
+  recruiterContactId: z.string().trim().optional(),
+  customSubject: z.string().trim().min(3).max(200).optional(),
+  customBody: z.string().trim().min(20).max(12000).optional(),
+  attachResume: z.boolean().default(true),
+  createInGmail: z.boolean().default(true),
+  notes: z.string().max(4000).default(""),
+});
+export type GenerateGmailDraftInput = z.infer<typeof generateGmailDraftInputSchema>;
+
+export const updateDraftStatusInputSchema = z.object({
+  sentStatus: draftSentStatusSchema.optional(),
+  responseStatus: z.string().trim().max(120).optional(),
+  followUpDate: z.string().trim().max(40).nullable().optional(),
+  notes: z.string().max(4000).optional(),
+});
+export type UpdateDraftStatusInput = z.infer<typeof updateDraftStatusInputSchema>;
+
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
   structuredData: resumeStructuredDataSchema.optional(),
@@ -1417,7 +1482,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Gmail Drafts",
     path: "/drafts/gmail",
     targetPhase: 11,
-    status: "planned",
+    status: "active",
     summary: "Personalized Gmail drafts (gmail.compose) with resume attachments.",
   },
   {

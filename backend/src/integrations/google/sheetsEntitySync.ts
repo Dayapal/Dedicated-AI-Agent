@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { sheets_v4 } from "googleapis";
 import type { Types } from "mongoose";
 import type { ApplicationDocument } from "../../models/Application.js";
+import type { CommunicationDraftDocument } from "../../models/CommunicationDraft.js";
 import type { CompanyDocument } from "../../models/Company.js";
 import type { JobDocument } from "../../models/Job.js";
 import type { JobMatchDocument } from "../../models/JobMatch.js";
@@ -67,6 +68,8 @@ export function mapCompanyToResearchCells(company: CompanyDocument): {
 export function mapContactToSheetsCells(
   contact: RecruiterContactDocument,
   jobTitleLookup: Map<string, string>,
+  emailDraftStatus = "Not Created",
+  whatsappDraftStatus = "Not Created",
 ): {
   rawRow: string[];
   hyperlinkCells: Array<{ col: string; value: string }>;
@@ -90,8 +93,8 @@ export function mapContactToSheetsCells(
     sanitizeSheetCell(contact.contactSourceUrl ?? "Not Available"), // J (9)
     sanitizeSheetCell(contact.verificationStatus), // K (10)
     formatDateTimeYmdHm(contact.lastVerifiedAt), // L (11)
-    "Not Created", // M (12) Email Draft Status
-    "Not Created", // N (13) WhatsApp Draft Status
+    sanitizeSheetCell(emailDraftStatus), // M (12) Email Draft Status
+    sanitizeSheetCell(whatsappDraftStatus), // N (13) WhatsApp Draft Status
     formatDateTimeYmdHm(contact.lastContactedAt), // O (14)
     sanitizeSheetCell(contact.responseStatus || "Not Contacted"), // P (15)
     formatDateTimeYmdHm(contact.nextFollowUpDate), // Q (16)
@@ -158,12 +161,38 @@ export function mapApplicationToAppliedJobsCells(
   return { rawRow, hyperlinkCells, numericCells, hash };
 }
 
+export function mapDraftToEmailDraftsCells(draft: CommunicationDraftDocument): {
+  rawRow: string[];
+  hash: string;
+} {
+  const rawRow: string[] = [
+    sanitizeSheetCell(draft.internalDraftId), // A (0) Draft Record ID
+    sanitizeSheetCell(draft.internalJobId), // B (1) Internal Job ID
+    sanitizeSheetCell(draft.companyName), // C (2) Company Name
+    sanitizeSheetCell(draft.jobTitle), // D (3) Job Title
+    sanitizeSheetCell(draft.recruiterName || "Hiring Team"), // E (4) Recruiter Name
+    sanitizeSheetCell(draft.recipientAddressOrPhone), // F (5) Recipient Email
+    sanitizeSheetTextPreview(draft.subject, 300), // G (6) Email Subject
+    sanitizeSheetTextPreview(draft.bodyText, 2000), // H (7) Email Body
+    sanitizeSheetCell(draft.resumeVersionLabel || "Not Attached"), // I (8) Resume Attachment Version
+    sanitizeSheetCell(draft.gmailDraftId ?? "Not Pushed"), // J (9) Gmail Draft ID
+    formatDateYmd(draft.createdAt), // K (10) Draft Creation Date
+    sanitizeSheetCell(draft.draftStatus), // L (11) Draft Status
+    sanitizeSheetCell(draft.sentStatus), // M (12) Sent Status
+    formatDateYmd(draft.followUpDate), // N (13) Follow-up Date
+    sanitizeSheetCell(draft.notes ?? ""), // O (14) Notes
+  ];
+
+  const hash = crypto.createHash("sha256").update(JSON.stringify(rawRow)).digest("hex");
+  return { rawRow, hash };
+}
+
 async function syncMappedTabRows(options: {
   adapter: SheetsClientAdapter;
   userId: Types.ObjectId;
   spreadsheetId: string;
-  worksheetName: "Company Research" | "HR and Recruiter Contacts" | "Applied Jobs";
-  entityType: "company" | "contact" | "application";
+  worksheetName: "Company Research" | "HR and Recruiter Contacts" | "Applied Jobs" | "Email Drafts";
+  entityType: "company" | "contact" | "application" | "emailDraft";
   lastColLetter: string;
   items: Array<{
     internalId: string;
@@ -324,11 +353,18 @@ export async function syncCompaniesAndContactsTabs(options: {
   companies: CompanyDocument[];
   contacts: RecruiterContactDocument[];
   jobs: JobDocument[];
+  emailDrafts?: CommunicationDraftDocument[];
 }): Promise<{ created: number; updated: number }> {
   const jobTitleLookup = new Map<string, string>();
   for (const j of options.jobs) {
     jobTitleLookup.set(j.internalJobId, j.jobTitle);
     jobTitleLookup.set(String(j._id), j.jobTitle);
+  }
+  const emailStatusByContact = new Map<string, string>();
+  for (const d of options.emailDrafts ?? []) {
+    if (d.channel === "gmail" && d.recruiterContactId) {
+      emailStatusByContact.set(String(d.recruiterContactId), d.draftStatus);
+    }
   }
 
   const companyRes = await syncMappedTabRows({
@@ -358,7 +394,11 @@ export async function syncCompaniesAndContactsTabs(options: {
     entityType: "contact",
     lastColLetter: "R",
     items: options.contacts.map((c) => {
-      const mapped = mapContactToSheetsCells(c, jobTitleLookup);
+      const mapped = mapContactToSheetsCells(
+        c,
+        jobTitleLookup,
+        emailStatusByContact.get(String(c._id)) ?? "Not Created",
+      );
       return {
         internalId: c.internalContactId,
         rawRow: mapped.rawRow,
@@ -421,6 +461,32 @@ export async function syncAppliedJobsTab(options: {
         numericCells: mapped.numericCells,
         hash: mapped.hash,
         notes: app.notes ?? "",
+      };
+    }),
+  });
+}
+
+export async function syncEmailDraftsTab(options: {
+  adapter: SheetsClientAdapter;
+  userId: Types.ObjectId;
+  spreadsheetId: string;
+  emailDrafts: CommunicationDraftDocument[];
+}): Promise<{ created: number; updated: number }> {
+  return syncMappedTabRows({
+    adapter: options.adapter,
+    userId: options.userId,
+    spreadsheetId: options.spreadsheetId,
+    worksheetName: "Email Drafts",
+    entityType: "emailDraft",
+    lastColLetter: "O",
+    items: options.emailDrafts.map((d) => {
+      const mapped = mapDraftToEmailDraftsCells(d);
+      return {
+        internalId: d.internalDraftId,
+        rawRow: mapped.rawRow,
+        hyperlinkCells: [],
+        hash: mapped.hash,
+        notes: d.notes ?? "",
       };
     }),
   });

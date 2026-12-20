@@ -10,6 +10,10 @@ import {
 import type { Types } from "mongoose";
 import { ApplicationModel, type ApplicationDocument } from "../../models/Application.js";
 import { recordAuditLog } from "../../models/AuditLog.js";
+import {
+  CommunicationDraftModel,
+  type CommunicationDraftDocument,
+} from "../../models/CommunicationDraft.js";
 import { CompanyModel, type CompanyDocument } from "../../models/Company.js";
 import { IntegrationModel } from "../../models/Integration.js";
 import { JobModel, type JobDocument } from "../../models/Job.js";
@@ -21,7 +25,11 @@ import {
 } from "../../models/RecruiterContact.js";
 import { SpreadsheetSyncRecordModel } from "../../models/SpreadsheetSyncRecord.js";
 import { SynchronizationJobModel } from "../../models/SynchronizationJob.js";
-import { syncAppliedJobsTab, syncCompaniesAndContactsTabs } from "./sheetsEntitySync.js";
+import {
+  syncAppliedJobsTab,
+  syncCompaniesAndContactsTabs,
+  syncEmailDraftsTab,
+} from "./sheetsEntitySync.js";
 import { AppError } from "../../utils/AppError.js";
 import {
   buildSafeHyperlinkFormula,
@@ -167,6 +175,7 @@ export function mapJobToAllJobsCells(
   linkedContact?: RecruiterContactDocument | null,
   linkedMatch?: JobMatchDocument | null,
   linkedApplication?: ApplicationDocument | null,
+  linkedEmailDraft?: CommunicationDraftDocument | null,
 ): {
   rawRow: string[];
   hyperlinkCells: Array<{ col: string; value: string }>;
@@ -232,7 +241,7 @@ export function mapJobToAllJobsCells(
     sanitizeSheetCell(
       linkedApplication?.resumeVersionLabel ?? linkedMatch?.resumeVersionLabel ?? "",
     ), // AP Resume Version
-    "Not Created", // AQ Email Status (Phase 11)
+    sanitizeSheetCell(linkedEmailDraft?.draftStatus ?? "Not Created"), // AQ Email Status
     "Not Created", // AR WhatsApp Status (Phase 12)
     "", // AS Follow-up Date (Phase 14)
     "Not Scheduled", // AT Interview Status (Phase 14)
@@ -467,23 +476,32 @@ export async function synchronizeJobsWithSheets(
       });
     }
 
-    const [jobs, companies, contacts, activeResume, jobMatches, applications, existingSyncRecords] =
-      await Promise.all([
-        JobModel.find({ userId }).sort({ dateDiscovered: 1, createdAt: 1 }),
-        CompanyModel.find({ userId }).sort({ createdAt: 1 }),
-        RecruiterContactModel.find({ userId }).sort({ createdAt: 1 }),
-        ResumeModel.findOne({ userId, isActiveApproved: true, verificationStatus: "Approved" })
-          .select("_id")
-          .lean(),
-        JobMatchModel.find({ userId }).sort({ evaluatedAt: -1 }),
-        ApplicationModel.find({ userId }).sort({ createdAt: 1 }),
-        SpreadsheetSyncRecordModel.find({
-          userId,
-          spreadsheetId,
-          worksheetName: "All Jobs",
-          entityType: "job",
-        }),
-      ]);
+    const [
+      jobs,
+      companies,
+      contacts,
+      activeResume,
+      jobMatches,
+      applications,
+      emailDrafts,
+      existingSyncRecords,
+    ] = await Promise.all([
+      JobModel.find({ userId }).sort({ dateDiscovered: 1, createdAt: 1 }),
+      CompanyModel.find({ userId }).sort({ createdAt: 1 }),
+      RecruiterContactModel.find({ userId }).sort({ createdAt: 1 }),
+      ResumeModel.findOne({ userId, isActiveApproved: true, verificationStatus: "Approved" })
+        .select("_id")
+        .lean(),
+      JobMatchModel.find({ userId }).sort({ evaluatedAt: -1 }),
+      ApplicationModel.find({ userId }).sort({ createdAt: 1 }),
+      CommunicationDraftModel.find({ userId, channel: "gmail" }).sort({ createdAt: 1 }),
+      SpreadsheetSyncRecordModel.find({
+        userId,
+        spreadsheetId,
+        worksheetName: "All Jobs",
+        entityType: "job",
+      }),
+    ]);
 
     const jobById = new Map(jobs.map((j) => [String(j._id), j]));
     const companyById = new Map(companies.map((c) => [String(c._id), c]));
@@ -511,6 +529,11 @@ export async function synchronizeJobsWithSheets(
       if (app.applicationStatus !== "Withdrawn" || !appByJobId.has(key)) {
         appByJobId.set(key, app);
       }
+    }
+
+    const emailDraftByJobId = new Map<string, CommunicationDraftDocument>();
+    for (const draft of emailDrafts) {
+      emailDraftByJobId.set(String(draft.jobId), draft);
     }
 
     const recordByInternalId = new Map(
@@ -543,6 +566,7 @@ export async function synchronizeJobsWithSheets(
         null;
       const linkedMatch = matchByJobId.get(String(job._id)) ?? null;
       const linkedApplication = appByJobId.get(String(job._id)) ?? null;
+      const linkedEmailDraft = emailDraftByJobId.get(String(job._id)) ?? null;
 
       // Step 1: Controlled 2-way pull / conflict detection for existing rows
       if (sheetEntry && syncRecord) {
@@ -570,6 +594,7 @@ export async function synchronizeJobsWithSheets(
           linkedContact,
           linkedMatch,
           linkedApplication,
+          linkedEmailDraft,
         );
         const mongoChanged = mappedNow.hash !== syncRecord.lastPushedHash;
 
@@ -613,6 +638,7 @@ export async function synchronizeJobsWithSheets(
         linkedContact,
         linkedMatch,
         linkedApplication,
+        linkedEmailDraft,
       );
 
       if (!sheetEntry) {
@@ -731,6 +757,7 @@ export async function synchronizeJobsWithSheets(
       companies,
       contacts,
       jobs,
+      emailDrafts,
     });
     pushedCreated += entitySyncCounts.created;
     pushedUpdated += entitySyncCounts.updated;
@@ -747,6 +774,15 @@ export async function synchronizeJobsWithSheets(
     });
     pushedCreated += appliedSyncCounts.created;
     pushedUpdated += appliedSyncCounts.updated;
+
+    const emailDraftSyncCounts = await syncEmailDraftsTab({
+      adapter,
+      userId,
+      spreadsheetId,
+      emailDrafts,
+    });
+    pushedCreated += emailDraftSyncCounts.created;
+    pushedUpdated += emailDraftSyncCounts.updated;
 
     const syncedAt = new Date();
     syncJob.status = "Completed";
