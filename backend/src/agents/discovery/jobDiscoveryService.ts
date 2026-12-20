@@ -3,6 +3,7 @@ import type {
   JobDiscoverInput,
   JobDto,
   JobIngestionSummary,
+  JobMatchSummary,
   ManualJobImportInput,
 } from "@careerpilot/shared";
 import type { Types } from "mongoose";
@@ -34,7 +35,7 @@ import {
 } from "./jsonLdCareerParser.js";
 import { checkLeverPostingAvailability, fetchLeverPostings } from "./leverAdapter.js";
 
-export function toJobDto(doc: JobDocument): JobDto {
+export function toJobDto(doc: JobDocument, matchSummary?: JobMatchSummary | null): JobDto {
   return {
     _id: String(doc._id),
     internalJobId: doc.internalJobId,
@@ -70,6 +71,7 @@ export function toJobDto(doc: JobDocument): JobDto {
     dateDiscovered: doc.dateDiscovered.toISOString(),
     lastVerifiedAt: doc.lastVerifiedAt ? doc.lastVerifiedAt.toISOString() : null,
     notes: doc.notes ?? "",
+    ...(matchSummary !== undefined ? { matchSummary } : {}),
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };

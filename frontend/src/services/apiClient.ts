@@ -4,17 +4,21 @@ import type {
   AiStatusDto,
   AiToolDescriptorDto,
   ApiResponse,
+  BatchEvaluateSummary,
   CandidateProfileDto,
   CandidateProfileInput,
   CompanyDto,
   CreateAndResearchCompanyInput,
   CreateRecruiterContactInput,
+  EvaluateBatchMatchesInput,
+  EvaluateMatchInput,
   HealthResponseData,
   JobAlertImportInput,
   JobDiscoverInput,
   JobDto,
   JobIngestionSummary,
   JobListQuery,
+  JobMatchDto,
   ManualJobImportInput,
   PreferencesDto,
   PreferencesInput,
@@ -256,5 +260,24 @@ export const apiClient = {
   deleteContact: (id: string) =>
     requestJson<{ deletedId: string }>(`/contacts/${encodeURIComponent(id)}`, {
       method: "DELETE",
+    }),
+
+  listMatches: (params?: { classification?: string; minScore?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.classification) qs.set("classification", params.classification);
+    if (params?.minScore !== undefined) qs.set("minScore", String(params.minScore));
+    const suffix = qs.toString();
+    return requestJson<JobMatchDto[]>(`/matches${suffix ? `?${suffix}` : ""}`);
+  },
+  getJobMatch: (jobId: string) => requestJson<JobMatchDto>(`/matches/${encodeURIComponent(jobId)}`),
+  evaluateJobMatch: (jobId: string, input: Partial<EvaluateMatchInput> = {}) =>
+    requestJson<JobMatchDto>(`/matches/evaluate/${encodeURIComponent(jobId)}`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  evaluateBatchMatches: (input: Partial<EvaluateBatchMatchesInput> = {}) =>
+    requestJson<BatchEvaluateSummary>("/matches/evaluate-batch", {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 };

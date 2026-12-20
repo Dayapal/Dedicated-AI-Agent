@@ -14,8 +14,11 @@ import {
   toJobDto,
   verifyJobAvailabilityById,
 } from "../agents/discovery/jobDiscoveryService.js";
+import { toJobMatchSummary } from "../agents/matching/jobMatchingAgent.js";
 import { validateRequest } from "../middleware/validate.js";
 import { JobModel } from "../models/Job.js";
+import { JobMatchModel, type JobMatchDocument } from "../models/JobMatch.js";
+import { ResumeModel } from "../models/Resume.js";
 import { getOrCreateLocalOwner } from "../models/User.js";
 import { AppError } from "../utils/AppError.js";
 import { sendSuccess } from "../utils/apiResponse.js";
@@ -54,6 +57,25 @@ jobsRouter.get(
       if (query.availability) filter.jobAvailability = query.availability;
       if (query.workMode) filter.workMode = query.workMode;
       if (query.priority) filter.priority = query.priority;
+      if (query.minMatchScore !== undefined || query.classification) {
+        const activeResume = await ResumeModel.findOne({
+          userId: owner._id,
+          isActiveApproved: true,
+          verificationStatus: "Approved",
+        })
+          .select("_id")
+          .lean();
+        const matchFilter: Record<string, unknown> = { userId: owner._id };
+        if (activeResume) matchFilter.resumeId = activeResume._id;
+        if (query.minMatchScore !== undefined) {
+          matchFilter.overallScore = { $gte: query.minMatchScore };
+        }
+        if (query.classification) {
+          matchFilter.classification = query.classification;
+        }
+        const matchedDocs = await JobMatchModel.find(matchFilter).select("jobId").lean();
+        filter._id = { $in: matchedDocs.map((m) => m.jobId) };
+      }
       if (query.search) {
         const pattern = new RegExp(escapeRegex(query.search), "i");
         filter.$or = [
@@ -66,20 +88,54 @@ jobsRouter.get(
       }
 
       const skip = (query.page - 1) * query.limit;
-      const [docs, total] = await Promise.all([
+      const [docs, total, activeResume] = await Promise.all([
         JobModel.find(filter)
           .sort({ dateDiscovered: -1, createdAt: -1 })
           .skip(skip)
           .limit(query.limit),
         JobModel.countDocuments(filter),
+        ResumeModel.findOne({
+          userId: owner._id,
+          isActiveApproved: true,
+          verificationStatus: "Approved",
+        })
+          .select("_id")
+          .lean(),
       ]);
 
-      return sendSuccess(res, docs.map(toJobDto), 200, {
-        page: query.page,
-        limit: query.limit,
-        total,
-        totalPages: Math.max(1, Math.ceil(total / query.limit)),
-      });
+      const jobIds = docs.map((d) => d._id);
+      const jobMatches =
+        jobIds.length > 0
+          ? await JobMatchModel.find({
+              userId: owner._id,
+              jobId: { $in: jobIds },
+            }).sort({ evaluatedAt: -1 })
+          : [];
+
+      const matchByJobId = new Map<string, JobMatchDocument>();
+      for (const m of jobMatches) {
+        const key = String(m.jobId);
+        if (activeResume && String(m.resumeId) === String(activeResume._id)) {
+          matchByJobId.set(key, m);
+        } else if (!matchByJobId.has(key)) {
+          matchByJobId.set(key, m);
+        }
+      }
+
+      return sendSuccess(
+        res,
+        docs.map((doc) => {
+          const match = matchByJobId.get(String(doc._id));
+          return toJobDto(doc, match ? toJobMatchSummary(match) : null);
+        }),
+        200,
+        {
+          page: query.page,
+          limit: query.limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / query.limit)),
+        },
+      );
     } catch (err) {
       next(err);
     }
@@ -91,7 +147,25 @@ jobsRouter.get("/:id", async (req: Request, res: Response, next: NextFunction) =
     const owner = await getOrCreateLocalOwner();
     const idParam = typeof req.params.id === "string" ? req.params.id : "";
     const job = await findOwnedJob(idParam, owner._id);
-    return sendSuccess(res, toJobDto(job));
+    const activeResume = await ResumeModel.findOne({
+      userId: owner._id,
+      isActiveApproved: true,
+      verificationStatus: "Approved",
+    })
+      .select("_id")
+      .lean();
+    const match =
+      (activeResume
+        ? await JobMatchModel.findOne({
+            userId: owner._id,
+            jobId: job._id,
+            resumeId: activeResume._id,
+          })
+        : null) ??
+      (await JobMatchModel.findOne({ userId: owner._id, jobId: job._id }).sort({
+        evaluatedAt: -1,
+      }));
+    return sendSuccess(res, toJobDto(job, match ? toJobMatchSummary(match) : null));
   } catch (err) {
     next(err);
   }
@@ -186,6 +260,7 @@ jobsRouter.delete("/:id", async (req: Request, res: Response, next: NextFunction
     const idParam = typeof req.params.id === "string" ? req.params.id : "";
     const job = await findOwnedJob(idParam, owner._id);
     await JobModel.deleteOne({ _id: job._id });
+    await JobMatchModel.deleteMany({ userId: owner._id, jobId: job._id });
     return sendSuccess(res, { deletedId: String(job._id) });
   } catch (err) {
     next(err);

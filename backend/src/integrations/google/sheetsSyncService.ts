@@ -12,6 +12,8 @@ import { recordAuditLog } from "../../models/AuditLog.js";
 import { CompanyModel, type CompanyDocument } from "../../models/Company.js";
 import { IntegrationModel } from "../../models/Integration.js";
 import { JobModel, type JobDocument } from "../../models/Job.js";
+import { JobMatchModel, type JobMatchDocument } from "../../models/JobMatch.js";
+import { ResumeModel } from "../../models/Resume.js";
 import {
   RecruiterContactModel,
   type RecruiterContactDocument,
@@ -162,9 +164,11 @@ export function mapJobToAllJobsCells(
   job: JobDocument,
   linkedCompany?: CompanyDocument | null,
   linkedContact?: RecruiterContactDocument | null,
+  linkedMatch?: JobMatchDocument | null,
 ): {
   rawRow: string[];
   hyperlinkCells: Array<{ col: string; value: string }>;
+  numericScore: number | null;
   hash: string;
 } {
   const companyWebsite = job.companyWebsite ?? linkedCompany?.officialWebsite ?? null;
@@ -210,14 +214,20 @@ export function mapJobToAllJobsCells(
     sanitizeSheetCell(linkedContact?.recruiterProfileUrl ?? "Not Available"), // AF (31) Recruiter Profile URL
     sanitizeSheetCell(linkedContact?.contactSourceUrl ?? "Not Available"), // AG (32) Contact Source URL
     sanitizeSheetCell(linkedContact?.verificationStatus ?? "Needs Verification"), // AH (33) Contact Verification Status
-    "", // AI Matched Skills (Phase 7)
-    "", // AJ Missing Skills
-    "Unknown", // AK Job Matching Score
-    "", // AL Eligibility Concerns
+    sanitizeSheetTextPreview((linkedMatch?.matchedSkills ?? []).join(", "), 1000), // AI (34) Matched Skills
+    sanitizeSheetTextPreview((linkedMatch?.missingSkills ?? []).join(", "), 1000), // AJ (35) Missing Skills
+    linkedMatch && linkedMatch.overallScore !== null && linkedMatch.overallScore !== undefined
+      ? String(linkedMatch.overallScore)
+      : "Unknown", // AK (36) Job Matching Score
+    linkedMatch
+      ? linkedMatch.eligibilityConcerns.length > 0
+        ? sanitizeSheetTextPreview(linkedMatch.eligibilityConcerns.join("; "), 1000)
+        : "None"
+      : "", // AL (37) Eligibility Concerns
     sanitizeSheetCell(job.priority), // AM (38)
     sanitizeSheetCell(job.applicationStatus), // AN (39)
     "", // AO Application Date (Phase 9/10)
-    "", // AP Resume Version
+    sanitizeSheetCell(linkedMatch?.resumeVersionLabel ?? ""), // AP Resume Version
     "Not Created", // AQ Email Status (Phase 11)
     "Not Created", // AR WhatsApp Status (Phase 12)
     "", // AS Follow-up Date (Phase 14)
@@ -238,8 +248,12 @@ export function mapJobToAllJobsCells(
     { col: "AG", value: buildSafeHyperlinkFormula(linkedContact?.contactSourceUrl, "Source") },
   ];
 
+  const numericScore =
+    linkedMatch && linkedMatch.overallScore !== null && linkedMatch.overallScore !== undefined
+      ? linkedMatch.overallScore
+      : null;
   const hash = crypto.createHash("sha256").update(JSON.stringify(rawRow)).digest("hex");
-  return { rawRow, hyperlinkCells, hash };
+  return { rawRow, hyperlinkCells, numericScore, hash };
 }
 
 export async function createTrackerSpreadsheet(userId: Types.ObjectId) {
@@ -449,17 +463,22 @@ export async function synchronizeJobsWithSheets(
       });
     }
 
-    const [jobs, companies, contacts, existingSyncRecords] = await Promise.all([
-      JobModel.find({ userId }).sort({ dateDiscovered: 1, createdAt: 1 }),
-      CompanyModel.find({ userId }).sort({ createdAt: 1 }),
-      RecruiterContactModel.find({ userId }).sort({ createdAt: 1 }),
-      SpreadsheetSyncRecordModel.find({
-        userId,
-        spreadsheetId,
-        worksheetName: "All Jobs",
-        entityType: "job",
-      }),
-    ]);
+    const [jobs, companies, contacts, activeResume, jobMatches, existingSyncRecords] =
+      await Promise.all([
+        JobModel.find({ userId }).sort({ dateDiscovered: 1, createdAt: 1 }),
+        CompanyModel.find({ userId }).sort({ createdAt: 1 }),
+        RecruiterContactModel.find({ userId }).sort({ createdAt: 1 }),
+        ResumeModel.findOne({ userId, isActiveApproved: true, verificationStatus: "Approved" })
+          .select("_id")
+          .lean(),
+        JobMatchModel.find({ userId }).sort({ evaluatedAt: -1 }),
+        SpreadsheetSyncRecordModel.find({
+          userId,
+          spreadsheetId,
+          worksheetName: "All Jobs",
+          entityType: "job",
+        }),
+      ]);
 
     const companyById = new Map(companies.map((c) => [String(c._id), c]));
     const contactById = new Map(contacts.map((c) => [String(c._id), c]));
@@ -467,6 +486,16 @@ export async function synchronizeJobsWithSheets(
     for (const c of contacts) {
       for (const jid of c.associatedJobIds ?? []) {
         if (!contactByJobId.has(jid)) contactByJobId.set(jid, c);
+      }
+    }
+
+    const matchByJobId = new Map<string, JobMatchDocument>();
+    for (const m of jobMatches) {
+      const key = String(m.jobId);
+      if (activeResume && String(m.resumeId) === String(activeResume._id)) {
+        matchByJobId.set(key, m);
+      } else if (!matchByJobId.has(key)) {
+        matchByJobId.set(key, m);
       }
     }
 
@@ -485,6 +514,7 @@ export async function synchronizeJobsWithSheets(
       job: JobDocument;
       rawRow: string[];
       hyperlinkCells: Array<{ col: string; value: string }>;
+      numericScore: number | null;
       hash: string;
     }> = [];
 
@@ -497,6 +527,7 @@ export async function synchronizeJobsWithSheets(
         contactByJobId.get(job.internalJobId) ??
         contactByJobId.get(String(job._id)) ??
         null;
+      const linkedMatch = matchByJobId.get(String(job._id)) ?? null;
 
       // Step 1: Controlled 2-way pull / conflict detection for existing rows
       if (sheetEntry && syncRecord) {
@@ -518,7 +549,7 @@ export async function synchronizeJobsWithSheets(
             (lastPulled.applicationStatus ?? mongoEditable.applicationStatus) ||
           sheetEditable.notes !== (lastPulled.notes ?? mongoEditable.notes);
 
-        const mappedNow = mapJobToAllJobsCells(job, linkedCompany, linkedContact);
+        const mappedNow = mapJobToAllJobsCells(job, linkedCompany, linkedContact, linkedMatch);
         const mongoChanged = mappedNow.hash !== syncRecord.lastPushedHash;
 
         if (sheetChanged && mongoChanged) {
@@ -555,14 +586,15 @@ export async function synchronizeJobsWithSheets(
       }
 
       // Step 2: Push MongoDB state to Google Sheets
-      const { rawRow, hyperlinkCells, hash } = mapJobToAllJobsCells(
+      const { rawRow, hyperlinkCells, numericScore, hash } = mapJobToAllJobsCells(
         job,
         linkedCompany,
         linkedContact,
+        linkedMatch,
       );
 
       if (!sheetEntry) {
-        newJobsToAppend.push({ job, rawRow, hyperlinkCells, hash });
+        newJobsToAppend.push({ job, rawRow, hyperlinkCells, numericScore, hash });
       } else if (!syncRecord || syncRecord.lastPushedHash !== hash) {
         const rowNum = sheetEntry.rowNumber;
         rawUpdates.push({
@@ -576,6 +608,12 @@ export async function synchronizeJobsWithSheets(
               values: [[h.value]],
             });
           }
+        }
+        if (numericScore !== null) {
+          hyperlinkUpdates.push({
+            range: `'All Jobs'!AK${rowNum}`,
+            values: [[numericScore]],
+          });
         }
         pushedUpdated += 1;
 
@@ -628,6 +666,12 @@ export async function synchronizeJobsWithSheets(
               values: [[h.value]],
             });
           }
+        }
+        if (item.numericScore !== null) {
+          hyperlinkUpdates.push({
+            range: `'All Jobs'!AK${rowNum}`,
+            values: [[item.numericScore]],
+          });
         }
 
         await SpreadsheetSyncRecordModel.findOneAndUpdate(

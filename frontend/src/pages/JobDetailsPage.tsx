@@ -4,9 +4,10 @@ import type {
   JobApplicationStatus,
   JobAvailability,
   JobDto,
+  JobMatchDto,
   JobPriority,
 } from "@careerpilot/shared";
-import { ArrowLeft, ExternalLink, RefreshCw, Save } from "lucide-react";
+import { ArrowLeft, ExternalLink, RefreshCw, Save, Sparkles } from "lucide-react";
 import { apiClient } from "../services/apiClient";
 
 const STATUSES: JobApplicationStatus[] = [
@@ -29,6 +30,7 @@ export function JobDetailsPage() {
   const targetId = routeId ?? searchParams.get("id");
 
   const [job, setJob] = useState<JobDto | null>(null);
+  const [match, setMatch] = useState<JobMatchDto | null>(null);
   const [priority, setPriority] = useState<JobPriority>("Medium");
   const [applicationStatus, setApplicationStatus] = useState<JobApplicationStatus>("Discovered");
   const [jobAvailability, setJobAvailability] = useState<JobAvailability>("Needs Verification");
@@ -37,6 +39,7 @@ export function JobDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [evaluating, setEvaluating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -60,6 +63,12 @@ export function JobDetailsPage() {
           setApplicationStatus(loaded.applicationStatus);
           setJobAvailability(loaded.jobAvailability);
           setNotes(loaded.notes);
+          try {
+            const matchReport = await apiClient.getJobMatch(loaded._id);
+            if (active) setMatch(matchReport);
+          } catch {
+            if (active) setMatch(null);
+          }
         }
       } catch (err: unknown) {
         if (!active) return;
@@ -113,6 +122,27 @@ export function JobDetailsPage() {
     }
   };
 
+  const handleEvaluateMatch = async () => {
+    if (!job) return;
+    setEvaluating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await apiClient.evaluateJobMatch(job._id);
+      setMatch(result);
+      if (job.applicationStatus === "Discovered") {
+        setJob({ ...job, applicationStatus: "Analyzed" });
+        setApplicationStatus("Analyzed");
+      }
+      const scoreText = result.overallScore !== null ? `${result.overallScore}/100` : "Unknown";
+      setNotice(`Evaluated compatibility: ${scoreText} (${result.classification}).`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to evaluate job match.");
+    } finally {
+      setEvaluating(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="mx-auto max-w-5xl rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
@@ -150,15 +180,26 @@ export function JobDetailsPage() {
           <ArrowLeft className="h-4 w-4" />
           Back to All Jobs
         </Link>
-        <button
-          type="button"
-          disabled={verifying}
-          onClick={() => void handleVerify()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${verifying ? "animate-spin" : ""}`} />
-          Verify Availability
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={evaluating}
+            onClick={() => void handleEvaluateMatch()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {evaluating ? "Evaluating..." : match ? "Re-evaluate Match" : "Evaluate Match"}
+          </button>
+          <button
+            type="button"
+            disabled={verifying}
+            onClick={() => void handleVerify()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${verifying ? "animate-spin" : ""}`} />
+            Verify Availability
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -281,6 +322,207 @@ export function JobDetailsPage() {
             {job.jobDescription || "No job description text available."}
           </pre>
         </div>
+      </section>
+
+      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Explainable Compatibility Analysis
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Internal CareerPilot AI compatibility score, not an employer ATS score. Missing or Not
+              Disclosed fields are treated neutrally without penalty.
+            </p>
+          </div>
+          {match && (
+            <div className="flex items-center gap-2">
+              <span className="rounded-lg bg-slate-900 px-3 py-1 text-sm font-bold text-white">
+                {match.overallScore !== null ? `${match.overallScore} / 100` : "Unknown"}
+              </span>
+              <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
+                {match.classification}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {!match ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-xs text-slate-600">
+            This job has not been evaluated against your active approved resume yet. Click{" "}
+            <strong>Evaluate Match</strong> above to compute an explainable weighted breakdown.
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>
+                Resume Version:{" "}
+                <strong className="text-slate-700">{match.resumeVersionLabel}</strong>
+              </span>
+              <span>Evaluated: {new Date(match.evaluatedAt).toLocaleString()}</span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {match.componentDetails.map((comp) => (
+                <div
+                  key={comp.key}
+                  className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between font-semibold text-slate-800">
+                    <span>{comp.label}</span>
+                    <span>{comp.weight}%</span>
+                  </div>
+                  <div className="mt-1.5 text-sm font-bold text-slate-900">
+                    {comp.score !== null ? `${comp.score}%` : "Neutral (Unknown)"}
+                  </div>
+                  <p className="mt-1 text-[11px] leading-snug text-slate-600">{comp.reason}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3">
+                <h3 className="text-xs font-semibold text-emerald-900">
+                  Matched Skills ({match.matchedSkills.length})
+                </h3>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {match.matchedSkills.length > 0 ? (
+                    match.matchedSkills.map((s) => (
+                      <span
+                        key={s}
+                        className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800"
+                      >
+                        {s}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-xs text-slate-500">None detected</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-3">
+                <h3 className="text-xs font-semibold text-amber-900">
+                  Missing Skills ({match.missingSkills.length})
+                </h3>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {match.missingSkills.length > 0 ? (
+                    match.missingSkills.map((s) => (
+                      <span
+                        key={s}
+                        className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-900"
+                      >
+                        {s}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-xs text-slate-500">No missing skills detected</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {match.relevantProjects.length > 0 && (
+              <div>
+                <h3 className="text-xs font-semibold text-slate-800">
+                  Relevant Projects (Separate from Paid Employment)
+                </h3>
+                <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
+                  {match.relevantProjects.map((proj) => (
+                    <li
+                      key={proj.name}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+                    >
+                      <strong>{proj.name}</strong> — {proj.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <h3 className="text-xs font-semibold text-slate-800">
+                  Mandatory Eligibility Checks
+                </h3>
+                <ul className="mt-2 space-y-1 text-xs">
+                  {match.mandatoryChecks.map((chk) => (
+                    <li key={chk.criterion} className="flex items-start gap-2 text-slate-700">
+                      <span
+                        className={`mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                          chk.status === "passed"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : chk.status === "failed"
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {chk.status}
+                      </span>
+                      <span>
+                        <strong>{chk.criterion}:</strong> {chk.detail}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold text-slate-800">
+                  Eligibility Concerns & Neutral Unknowns
+                </h3>
+                {match.eligibilityConcerns.length > 0 ? (
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-rose-700">
+                    {match.eligibilityConcerns.map((c, i) => (
+                      <li key={i}>{c}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-xs text-emerald-700">
+                    No mandatory eligibility concerns.
+                  </p>
+                )}
+                {match.neutralUnknownFields.length > 0 && (
+                  <div className="mt-3">
+                    <div className="text-[11px] font-medium text-slate-500">
+                      Treated Neutrally (Zero Penalty):
+                    </div>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[11px] text-slate-600">
+                      {match.neutralUnknownFields.map((u, i) => (
+                        <li key={i}>{u}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-lg border border-slate-200 p-3">
+                <h3 className="text-xs font-semibold text-slate-800">
+                  Strengths & Reasons to Apply
+                </h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-700">
+                  {[...match.profileStrengths, ...match.reasonsToApply].map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-3">
+                <h3 className="text-xs font-semibold text-slate-800">Gaps & Reasons to Skip</h3>
+                {match.reasonsToSkip.length > 0 ? (
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-700">
+                    {match.reasonsToSkip.map((item, i) => (
+                      <li key={i}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-xs text-slate-500">No major concerns identified.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       <form

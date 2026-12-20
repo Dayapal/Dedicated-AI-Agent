@@ -7,8 +7,9 @@ import type {
   JobPriority,
   JobSource,
   JobWorkMode,
+  MatchClassification,
 } from "@careerpilot/shared";
-import { ExternalLink, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ExternalLink, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
 import { apiClient } from "../services/apiClient";
 
 const SOURCES: JobSource[] = [
@@ -37,6 +38,29 @@ const STATUSES: JobApplicationStatus[] = [
 ];
 
 const AVAILABILITIES: JobAvailability[] = ["Active", "Closed", "Expired", "Needs Verification"];
+const CLASSIFICATIONS: MatchClassification[] = [
+  "Strong Match",
+  "Moderate Match",
+  "Low Match",
+  "Needs More Information",
+  "Mandatory Requirement Not Met",
+];
+
+function matchBadgeStyle(classification: MatchClassification): string {
+  switch (classification) {
+    case "Strong Match":
+      return "bg-emerald-100 text-emerald-800";
+    case "Moderate Match":
+      return "bg-amber-100 text-amber-800";
+    case "Low Match":
+      return "bg-rose-100 text-rose-800";
+    case "Mandatory Requirement Not Met":
+      return "bg-red-100 text-red-900";
+    case "Needs More Information":
+    default:
+      return "bg-slate-200 text-slate-700";
+  }
+}
 
 export function AllJobsPage() {
   const [jobs, setJobs] = useState<JobDto[]>([]);
@@ -46,9 +70,11 @@ export function AllJobsPage() {
   const [status, setStatus] = useState<JobApplicationStatus | "">("");
   const [availability, setAvailability] = useState<JobAvailability | "">("");
   const [workMode, setWorkMode] = useState<JobWorkMode | "">("");
+  const [classification, setClassification] = useState<MatchClassification | "">("");
   const [page, setPage] = useState(1);
 
   const [loading, setLoading] = useState(true);
+  const [batchEvaluating, setBatchEvaluating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -65,6 +91,7 @@ export function AllJobsPage() {
         status: status || undefined,
         availability: availability || undefined,
         workMode: workMode || undefined,
+        classification: classification || undefined,
       });
       setJobs(res.jobs);
       setMeta(res.meta);
@@ -73,7 +100,7 @@ export function AllJobsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, source, status, availability, workMode]);
+  }, [page, search, source, status, availability, workMode, classification]);
 
   useEffect(() => {
     void loadJobs();
@@ -124,6 +151,41 @@ export function AllJobsPage() {
     }
   };
 
+  const handleEvaluateSingle = async (job: JobDto) => {
+    setBusyId(job._id);
+    setError(null);
+    setNotice(null);
+    try {
+      const match = await apiClient.evaluateJobMatch(job._id);
+      const scoreText = match.overallScore !== null ? `${match.overallScore}%` : "Unknown";
+      setNotice(
+        `${job.internalJobId}: ${scoreText} (${match.classification}) against ${match.resumeVersionLabel}.`,
+      );
+      await loadJobs();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to evaluate job match.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleBatchEvaluate = async () => {
+    setBatchEvaluating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const summary = await apiClient.evaluateBatchMatches({ onlyUnscored: true, limit: 25 });
+      setNotice(
+        `Batch match complete: evaluated ${summary.evaluated}, skipped ${summary.skipped}, failed ${summary.failed}.`,
+      );
+      await loadJobs();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Batch match evaluation failed.");
+    } finally {
+      setBatchEvaluating(false);
+    }
+  };
+
   const availabilityBadge = (val: JobAvailability) => {
     if (val === "Active") return "bg-emerald-50 text-emerald-700";
     if (val === "Closed" || val === "Expired") return "bg-rose-50 text-rose-700";
@@ -142,13 +204,29 @@ export function AllJobsPage() {
             Disclosed, Not Available, or Needs Verification.
           </p>
         </div>
-        <Link
-          to="/job-search"
-          className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-brand-700"
-        >
-          Discover / Import Jobs
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={batchEvaluating}
+            onClick={() => void handleBatchEvaluate()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {batchEvaluating ? "Scoring Unscored..." : "Evaluate Unscored"}
+          </button>
+          <Link
+            to="/job-search"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-brand-700"
+          >
+            Discover / Import Jobs
+          </Link>
+        </div>
       </div>
+
+      <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        Match scores are internal CareerPilot AI compatibility scores derived strictly from your
+        active approved resume and verified profile — never an employer ATS score.
+      </p>
 
       {error && (
         <div
@@ -167,7 +245,7 @@ export function AllJobsPage() {
         </div>
       )}
 
-      <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-6">
+      <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-7">
         <div className="relative lg:col-span-2">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
@@ -248,6 +326,23 @@ export function AllJobsPage() {
           <option value="Onsite">Onsite</option>
           <option value="Not Disclosed">Not Disclosed</option>
         </select>
+
+        <select
+          aria-label="Filter by match classification"
+          value={classification}
+          onChange={(e) => {
+            setPage(1);
+            setClassification(e.target.value as MatchClassification | "");
+          }}
+          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+        >
+          <option value="">All Match Tiers</option>
+          {CLASSIFICATIONS.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
       </div>
 
       {loading ? (
@@ -284,6 +379,18 @@ export function AllJobsPage() {
                     >
                       {job.jobAvailability}
                     </span>
+                    {job.matchSummary && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${matchBadgeStyle(
+                          job.matchSummary.classification,
+                        )}`}
+                      >
+                        {job.matchSummary.overallScore !== null
+                          ? `${job.matchSummary.overallScore}%`
+                          : "Unknown"}{" "}
+                        • {job.matchSummary.classification}
+                      </span>
+                    )}
                   </div>
                   <h2 className="text-base font-semibold text-slate-900">
                     <Link to={`/jobs/details?id=${job._id}`} className="hover:text-brand-600">
@@ -345,6 +452,16 @@ export function AllJobsPage() {
                       </option>
                     ))}
                   </select>
+
+                  <button
+                    type="button"
+                    disabled={busyId === job._id}
+                    onClick={() => void handleEvaluateSingle(job)}
+                    className="inline-flex items-center gap-1 rounded border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    {job.matchSummary ? "Re-score" : "Score"}
+                  </button>
 
                   <button
                     type="button"

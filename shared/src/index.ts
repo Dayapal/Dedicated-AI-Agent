@@ -374,6 +374,26 @@ export type AiToolDescriptorDto = z.infer<typeof aiToolDescriptorDtoSchema>;
 
 // --- Phase 4: Job Discovery, Normalization & Deduplication ---
 
+export const matchClassificationSchema = z.enum([
+  "Strong Match",
+  "Moderate Match",
+  "Low Match",
+  "Needs More Information",
+  "Mandatory Requirement Not Met",
+]);
+export type MatchClassification = z.infer<typeof matchClassificationSchema>;
+
+export const jobMatchSummarySchema = z.object({
+  overallScore: z.number().int().min(0).max(100).nullable(),
+  classification: matchClassificationSchema,
+  matchedSkills: z.array(z.string()),
+  missingSkills: z.array(z.string()),
+  eligibilityConcerns: z.array(z.string()),
+  resumeVersionLabel: z.string(),
+  evaluatedAt: z.string(),
+});
+export type JobMatchSummary = z.infer<typeof jobMatchSummarySchema>;
+
 export const jobSourceSchema = z.enum([
   "Greenhouse",
   "Lever",
@@ -454,6 +474,7 @@ export const jobDtoSchema = z.object({
   dateDiscovered: z.string(),
   lastVerifiedAt: z.string().nullable(),
   notes: z.string(),
+  matchSummary: jobMatchSummarySchema.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -564,6 +585,8 @@ export const jobListQuerySchema = z.object({
   availability: jobAvailabilitySchema.optional(),
   workMode: jobWorkModeSchema.optional(),
   priority: jobPrioritySchema.optional(),
+  minMatchScore: z.coerce.number().int().min(0).max(100).optional(),
+  classification: matchClassificationSchema.optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -705,6 +728,7 @@ export const companyDtoSchema = z.object({
   suspiciousFlags: z.array(z.string()),
   lastVerifiedAt: z.string().nullable(),
   notes: z.string(),
+  matchSummary: jobMatchSummarySchema.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -802,6 +826,111 @@ export const verifyRecruiterContactInputSchema = z.object({
 });
 
 export type VerifyRecruiterContactInput = z.infer<typeof verifyRecruiterContactInputSchema>;
+
+// --- Phase 7: Job Matching & Eligibility ---
+
+export const INTERNAL_MATCH_SCORE_DISCLAIMER =
+  "Internal CareerPilot AI compatibility score, not an employer ATS score." as const;
+
+export const scoreBreakdownSchema = z.object({
+  skills: z.number().min(0).max(100).nullable(),
+  experience: z.number().min(0).max(100).nullable(),
+  location: z.number().min(0).max(100).nullable(),
+  role: z.number().min(0).max(100).nullable(),
+  salary: z.number().min(0).max(100).nullable(),
+});
+export type ScoreBreakdown = z.infer<typeof scoreBreakdownSchema>;
+
+export const matchComponentDetailSchema = z.object({
+  key: z.enum(["skills", "experience", "location", "role", "salary"]),
+  label: z.string(),
+  weight: z.number().min(0).max(100),
+  score: z.number().min(0).max(100).nullable(),
+  status: z.enum(["scored", "neutral_unknown", "failed_mandatory"]),
+  reason: z.string(),
+});
+export type MatchComponentDetail = z.infer<typeof matchComponentDetailSchema>;
+
+export const mandatoryCheckSchema = z.object({
+  criterion: z.string(),
+  status: z.enum(["passed", "failed", "unknown"]),
+  detail: z.string(),
+});
+export type MandatoryCheck = z.infer<typeof mandatoryCheckSchema>;
+
+export const relevantProjectMatchSchema = z.object({
+  name: z.string(),
+  matchedSkills: z.array(z.string()),
+  reason: z.string(),
+});
+export type RelevantProjectMatch = z.infer<typeof relevantProjectMatchSchema>;
+
+export const jobMatchDtoSchema = z.object({
+  _id: z.string(),
+  jobId: z.string(),
+  internalJobId: z.string(),
+  resumeId: z.string(),
+  resumeVersionLabel: z.string(),
+  overallScore: z.number().int().min(0).max(100).nullable(),
+  classification: matchClassificationSchema,
+  weightsUsed: z.object({
+    skills: z.number().min(0).max(100),
+    experience: z.number().min(0).max(100),
+    location: z.number().min(0).max(100),
+    role: z.number().min(0).max(100),
+    salary: z.number().min(0).max(100),
+  }),
+  scoreBreakdown: scoreBreakdownSchema,
+  componentDetails: z.array(matchComponentDetailSchema),
+  matchedSkills: z.array(z.string()),
+  missingSkills: z.array(z.string()),
+  relevantProjects: z.array(relevantProjectMatchSchema),
+  mandatoryChecks: z.array(mandatoryCheckSchema),
+  experienceGaps: z.array(z.string()),
+  salaryConcerns: z.array(z.string()),
+  eligibilityConcerns: z.array(z.string()),
+  profileStrengths: z.array(z.string()),
+  reasonsToApply: z.array(z.string()),
+  reasonsToSkip: z.array(z.string()),
+  neutralUnknownFields: z.array(z.string()),
+  evaluationMode: z.enum(["deterministic", "deterministic+ai"]),
+  disclaimer: z.literal(INTERNAL_MATCH_SCORE_DISCLAIMER),
+  evaluatedAt: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type JobMatchDto = z.infer<typeof jobMatchDtoSchema>;
+
+export const evaluateMatchInputSchema = z.object({
+  useAiInsights: z.boolean().default(false),
+});
+export type EvaluateMatchInput = z.infer<typeof evaluateMatchInputSchema>;
+
+export const evaluateBatchMatchesInputSchema = z.object({
+  jobIds: z.array(z.string().trim().min(1)).max(100).optional(),
+  onlyUnscored: z.boolean().default(true),
+  limit: z.number().int().min(1).max(100).default(25),
+  useAiInsights: z.boolean().default(false),
+});
+export type EvaluateBatchMatchesInput = z.infer<typeof evaluateBatchMatchesInputSchema>;
+
+export const batchEvaluateSummarySchema = z.object({
+  evaluated: z.number().int().min(0),
+  skipped: z.number().int().min(0),
+  failed: z.number().int().min(0),
+  matches: z.array(jobMatchDtoSchema),
+  errors: z.array(z.string()),
+});
+export type BatchEvaluateSummary = z.infer<typeof batchEvaluateSummarySchema>;
+
+export const aiMatchNarrativeSchema = z
+  .object({
+    profileStrengths: z.array(z.string()).max(6).default([]),
+    reasonsToApply: z.array(z.string()).max(6).default([]),
+    reasonsToSkip: z.array(z.string()).max(6).default([]),
+  })
+  .strict();
+export type AiMatchNarrative = z.infer<typeof aiMatchNarrativeSchema>;
 
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
