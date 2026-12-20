@@ -112,13 +112,13 @@ describe("CareerPilot AI Phase 2 Frontend", () => {
     vi.spyOn(apiClient, "getSystemOverview").mockRejectedValue(new Error("offline"));
 
     render(
-      <MemoryRouter initialEntries={["/companies"]}>
+      <MemoryRouter initialEntries={["/analytics"]}>
         <AppContent />
       </MemoryRouter>,
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Scheduled for Phase 6")).toBeInTheDocument();
+      expect(screen.getByText("Scheduled for Phase 15")).toBeInTheDocument();
     });
     expect(screen.getByText("Not Yet Implemented")).toBeInTheDocument();
   });

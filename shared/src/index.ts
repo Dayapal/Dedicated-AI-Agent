@@ -669,6 +669,140 @@ export const sheetsSyncResultDtoSchema = z.object({
 
 export type SheetsSyncResultDto = z.infer<typeof sheetsSyncResultDtoSchema>;
 
+// --- Phase 6: Company & Recruiter Research ---
+
+export const companyVerificationStatusSchema = z.enum([
+  "Verified",
+  "Needs Verification",
+  "Flagged",
+]);
+export type CompanyVerificationStatus = z.infer<typeof companyVerificationStatusSchema>;
+
+export const contactVerificationStatusSchema = z.enum([
+  "Verified",
+  "User Supplied",
+  "Needs Verification",
+  "Flagged",
+]);
+export type ContactVerificationStatus = z.infer<typeof contactVerificationStatusSchema>;
+
+export const companyDtoSchema = z.object({
+  _id: z.string(),
+  internalCompanyId: z.string(),
+  companyName: z.string(),
+  normalizedName: z.string(),
+  officialWebsite: z.string(),
+  careersPage: z.string(),
+  linkedinPage: z.string(),
+  industry: z.string(),
+  companySize: z.string(),
+  briefDescription: z.string(),
+  officeLocation: z.string(),
+  publicOfficeAddress: z.string(),
+  relevantOpeningsCount: z.number().int().min(0),
+  researchSourceUrl: z.string(),
+  verificationStatus: companyVerificationStatusSchema,
+  suspiciousFlags: z.array(z.string()),
+  lastVerifiedAt: z.string().nullable(),
+  notes: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type CompanyDto = z.infer<typeof companyDtoSchema>;
+
+export const createAndResearchCompanyInputSchema = z.object({
+  companyName: z.string().trim().min(1, "Company name is required").max(160),
+  officialWebsite: optionalUrlString,
+  careersPage: optionalUrlString,
+  linkedinPage: optionalUrlString,
+  industry: z.string().trim().max(120).optional(),
+  officeLocation: z.string().trim().max(160).optional(),
+  notes: z.string().max(4000).optional(),
+  runPublicResearch: z.boolean().default(true),
+});
+
+export type CreateAndResearchCompanyInput = z.infer<typeof createAndResearchCompanyInputSchema>;
+
+export const researchCompanyInputSchema = z.object({
+  officialWebsite: optionalUrlString,
+  careersPage: optionalUrlString,
+  linkedinPage: optionalUrlString,
+  notes: z.string().max(4000).optional(),
+});
+
+export type ResearchCompanyInput = z.infer<typeof researchCompanyInputSchema>;
+
+export const recruiterContactDtoSchema = z.object({
+  _id: z.string(),
+  internalContactId: z.string(),
+  companyId: z.string(),
+  companyName: z.string(),
+  associatedJobIds: z.array(z.string()),
+  recruiterName: z.string(),
+  designation: z.string(),
+  officialRecruitmentEmail: z.string(),
+  publicRecruitmentPhone: z.string(),
+  recruiterProfileUrl: z.string(),
+  contactSourceUrl: z.string(),
+  verificationStatus: contactVerificationStatusSchema,
+  suspiciousFlags: z.array(z.string()),
+  lastVerifiedAt: z.string().nullable(),
+  lastContactedAt: z.string().nullable(),
+  responseStatus: z.string(),
+  nextFollowUpDate: z.string().nullable(),
+  notes: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type RecruiterContactDto = z.infer<typeof recruiterContactDtoSchema>;
+
+const optionalEmailString = z.preprocess(
+  (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+  z.string().trim().email("Must be a valid email address").optional(),
+);
+
+export const createRecruiterContactInputSchema = z
+  .object({
+    companyId: z.string().trim().optional(),
+    companyName: z.string().trim().max(160).optional(),
+    associatedJobIds: z.array(z.string().trim()).default([]),
+    recruiterName: z.string().trim().max(160).default("Needs Verification"),
+    designation: z.string().trim().max(120).default("Not Disclosed"),
+    officialRecruitmentEmail: optionalEmailString,
+    publicRecruitmentPhone: z.string().trim().max(32).default(""),
+    recruiterProfileUrl: optionalUrlString,
+    contactSourceUrl: optionalUrlString,
+    verificationStatus: contactVerificationStatusSchema.default("User Supplied"),
+    notes: z.string().max(4000).default(""),
+  })
+  .refine((data) => Boolean(data.companyId || (data.companyName && data.companyName.length > 0)), {
+    message: "Either companyId or companyName is required.",
+  })
+  .refine(
+    (data) =>
+      Boolean(
+        data.officialRecruitmentEmail ||
+        data.recruiterProfileUrl ||
+        (data.publicRecruitmentPhone && data.publicRecruitmentPhone.length >= 6),
+      ),
+    {
+      message: "Provide at least an official recruitment email, profile URL, or verified phone.",
+    },
+  );
+
+export type CreateRecruiterContactInput = z.infer<typeof createRecruiterContactInputSchema>;
+
+export const verifyRecruiterContactInputSchema = z.object({
+  verificationStatus: contactVerificationStatusSchema,
+  publicRecruitmentPhone: z.string().trim().max(32).optional(),
+  suspiciousFlags: z.array(z.string().trim().max(200)).optional(),
+  notes: z.string().max(4000).optional(),
+});
+
+export type VerifyRecruiterContactInput = z.infer<typeof verifyRecruiterContactInputSchema>;
+
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
   structuredData: resumeStructuredDataSchema.optional(),
@@ -813,7 +947,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Company Research",
     path: "/companies",
     targetPhase: 6,
-    status: "planned",
+    status: "active",
     summary: "Verified public company intelligence and suspicious-employer alerts.",
   },
   {
@@ -821,7 +955,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "HR Contacts",
     path: "/contacts",
     targetPhase: 6,
-    status: "planned",
+    status: "active",
     summary: "Verified public recruitment contacts with anti-guessing safeguards.",
   },
   {

@@ -9,10 +9,16 @@ import {
 } from "@careerpilot/shared";
 import type { Types } from "mongoose";
 import { recordAuditLog } from "../../models/AuditLog.js";
+import { CompanyModel, type CompanyDocument } from "../../models/Company.js";
 import { IntegrationModel } from "../../models/Integration.js";
 import { JobModel, type JobDocument } from "../../models/Job.js";
+import {
+  RecruiterContactModel,
+  type RecruiterContactDocument,
+} from "../../models/RecruiterContact.js";
 import { SpreadsheetSyncRecordModel } from "../../models/SpreadsheetSyncRecord.js";
 import { SynchronizationJobModel } from "../../models/SynchronizationJob.js";
+import { syncCompaniesAndContactsTabs } from "./sheetsEntitySync.js";
 import { AppError } from "../../utils/AppError.js";
 import {
   buildSafeHyperlinkFormula,
@@ -152,18 +158,26 @@ function formatDateTimeYmdHm(date: Date | null | undefined): string {
  * Produces both the sanitized RAW 50-column row (safe for values.append/batchUpdate RAW)
  * and the server-constructed hyperlink/numeric cells (safe for values.batchUpdate USER_ENTERED).
  */
-export function mapJobToAllJobsCells(job: JobDocument): {
+export function mapJobToAllJobsCells(
+  job: JobDocument,
+  linkedCompany?: CompanyDocument | null,
+  linkedContact?: RecruiterContactDocument | null,
+): {
   rawRow: string[];
   hyperlinkCells: Array<{ col: string; value: string }>;
   hash: string;
 } {
+  const companyWebsite = job.companyWebsite ?? linkedCompany?.officialWebsite ?? null;
+  const companyCareers = job.companyCareersPage ?? linkedCompany?.careersPage ?? null;
+  const companyLinkedin = job.companyLinkedinUrl ?? linkedCompany?.linkedinPage ?? null;
+
   const rawRow: string[] = [
     sanitizeSheetCell(job.internalJobId), // A (0)
     formatDateYmd(job.dateDiscovered), // B (1)
     sanitizeSheetCell(job.companyName), // C (2)
-    sanitizeSheetCell(job.companyWebsite ?? "Not Available"), // D (3) - replaced by HYPERLINK in USER_ENTERED
-    sanitizeSheetCell(job.companyCareersPage ?? "Not Available"), // E (4)
-    sanitizeSheetCell(job.companyLinkedinUrl ?? "Not Available"), // F (5)
+    sanitizeSheetCell(companyWebsite ?? "Not Available"), // D (3) - replaced by HYPERLINK in USER_ENTERED
+    sanitizeSheetCell(companyCareers ?? "Not Available"), // E (4)
+    sanitizeSheetCell(companyLinkedin ?? "Not Available"), // F (5)
     sanitizeSheetCell(job.jobTitle), // G (6)
     sanitizeSheetCell(job.externalJobId ?? "Not Available"), // H (7)
     sanitizeSheetCell(job.jobSource), // I (8)
@@ -189,13 +203,13 @@ export function mapJobToAllJobsCells(job: JobDocument): {
     sanitizeSheetCell(job.applicationDeadline || "Not Disclosed"), // Y (24)
     sanitizeSheetCell(job.originalJobUrl ?? "Not Available"), // Z (25)
     sanitizeSheetCell(job.directApplicationUrl ?? "Not Available"), // AA (26)
-    "Not Available", // AB HR Name (Phase 6)
-    "Not Available", // AC HR Designation
-    "Not Available", // AD Recruitment Email
-    "", // AE Recruitment Phone Number
-    "Not Available", // AF Recruiter Profile URL
-    "Not Available", // AG Contact Source URL
-    "Needs Verification", // AH Contact Verification Status
+    sanitizeSheetCell(linkedContact?.recruiterName ?? "Not Available"), // AB (27) HR Name
+    sanitizeSheetCell(linkedContact?.designation ?? "Not Available"), // AC (28) HR Designation
+    sanitizeSheetCell(linkedContact?.officialRecruitmentEmail ?? "Not Available"), // AD (29) Recruitment Email
+    sanitizeSheetCell(linkedContact?.publicRecruitmentPhone ?? ""), // AE (30) Recruitment Phone Number
+    sanitizeSheetCell(linkedContact?.recruiterProfileUrl ?? "Not Available"), // AF (31) Recruiter Profile URL
+    sanitizeSheetCell(linkedContact?.contactSourceUrl ?? "Not Available"), // AG (32) Contact Source URL
+    sanitizeSheetCell(linkedContact?.verificationStatus ?? "Needs Verification"), // AH (33) Contact Verification Status
     "", // AI Matched Skills (Phase 7)
     "", // AJ Missing Skills
     "Unknown", // AK Job Matching Score
@@ -215,11 +229,13 @@ export function mapJobToAllJobsCells(job: JobDocument): {
   ];
 
   const hyperlinkCells: Array<{ col: string; value: string }> = [
-    { col: "D", value: buildSafeHyperlinkFormula(job.companyWebsite, "Website") },
-    { col: "E", value: buildSafeHyperlinkFormula(job.companyCareersPage, "Careers") },
-    { col: "F", value: buildSafeHyperlinkFormula(job.companyLinkedinUrl, "LinkedIn") },
+    { col: "D", value: buildSafeHyperlinkFormula(companyWebsite, "Website") },
+    { col: "E", value: buildSafeHyperlinkFormula(companyCareers, "Careers") },
+    { col: "F", value: buildSafeHyperlinkFormula(companyLinkedin, "LinkedIn") },
     { col: "Z", value: buildSafeHyperlinkFormula(job.originalJobUrl, "Job Posting") },
     { col: "AA", value: buildSafeHyperlinkFormula(job.directApplicationUrl, "Apply") },
+    { col: "AF", value: buildSafeHyperlinkFormula(linkedContact?.recruiterProfileUrl, "Profile") },
+    { col: "AG", value: buildSafeHyperlinkFormula(linkedContact?.contactSourceUrl, "Source") },
   ];
 
   const hash = crypto.createHash("sha256").update(JSON.stringify(rawRow)).digest("hex");
@@ -433,13 +449,27 @@ export async function synchronizeJobsWithSheets(
       });
     }
 
-    const jobs = await JobModel.find({ userId }).sort({ dateDiscovered: 1, createdAt: 1 });
-    const existingSyncRecords = await SpreadsheetSyncRecordModel.find({
-      userId,
-      spreadsheetId,
-      worksheetName: "All Jobs",
-      entityType: "job",
-    });
+    const [jobs, companies, contacts, existingSyncRecords] = await Promise.all([
+      JobModel.find({ userId }).sort({ dateDiscovered: 1, createdAt: 1 }),
+      CompanyModel.find({ userId }).sort({ createdAt: 1 }),
+      RecruiterContactModel.find({ userId }).sort({ createdAt: 1 }),
+      SpreadsheetSyncRecordModel.find({
+        userId,
+        spreadsheetId,
+        worksheetName: "All Jobs",
+        entityType: "job",
+      }),
+    ]);
+
+    const companyById = new Map(companies.map((c) => [String(c._id), c]));
+    const contactById = new Map(contacts.map((c) => [String(c._id), c]));
+    const contactByJobId = new Map<string, RecruiterContactDocument>();
+    for (const c of contacts) {
+      for (const jid of c.associatedJobIds ?? []) {
+        if (!contactByJobId.has(jid)) contactByJobId.set(jid, c);
+      }
+    }
+
     const recordByInternalId = new Map(
       existingSyncRecords.map((rec) => [rec.entityInternalId, rec]),
     );
@@ -461,6 +491,12 @@ export async function synchronizeJobsWithSheets(
     for (const job of jobs) {
       const sheetEntry = sheetRowsById.get(job.internalJobId);
       const syncRecord = recordByInternalId.get(job.internalJobId);
+      const linkedCompany = job.companyId ? (companyById.get(String(job.companyId)) ?? null) : null;
+      const linkedContact =
+        (job.recruiterContactId ? contactById.get(String(job.recruiterContactId)) : null) ??
+        contactByJobId.get(job.internalJobId) ??
+        contactByJobId.get(String(job._id)) ??
+        null;
 
       // Step 1: Controlled 2-way pull / conflict detection for existing rows
       if (sheetEntry && syncRecord) {
@@ -482,7 +518,7 @@ export async function synchronizeJobsWithSheets(
             (lastPulled.applicationStatus ?? mongoEditable.applicationStatus) ||
           sheetEditable.notes !== (lastPulled.notes ?? mongoEditable.notes);
 
-        const mappedNow = mapJobToAllJobsCells(job);
+        const mappedNow = mapJobToAllJobsCells(job, linkedCompany, linkedContact);
         const mongoChanged = mappedNow.hash !== syncRecord.lastPushedHash;
 
         if (sheetChanged && mongoChanged) {
@@ -519,7 +555,11 @@ export async function synchronizeJobsWithSheets(
       }
 
       // Step 2: Push MongoDB state to Google Sheets
-      const { rawRow, hyperlinkCells, hash } = mapJobToAllJobsCells(job);
+      const { rawRow, hyperlinkCells, hash } = mapJobToAllJobsCells(
+        job,
+        linkedCompany,
+        linkedContact,
+      );
 
       if (!sheetEntry) {
         newJobsToAppend.push({ job, rawRow, hyperlinkCells, hash });
@@ -617,6 +657,17 @@ export async function synchronizeJobsWithSheets(
     if (hyperlinkUpdates.length > 0) {
       await adapter.batchUpdateValues(spreadsheetId, "USER_ENTERED", hyperlinkUpdates);
     }
+
+    const entitySyncCounts = await syncCompaniesAndContactsTabs({
+      adapter,
+      userId,
+      spreadsheetId,
+      companies,
+      contacts,
+      jobs,
+    });
+    pushedCreated += entitySyncCounts.created;
+    pushedUpdated += entitySyncCounts.updated;
 
     const syncedAt = new Date();
     syncJob.status = "Completed";

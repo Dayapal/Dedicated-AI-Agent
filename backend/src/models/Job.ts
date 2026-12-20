@@ -7,32 +7,11 @@ import type {
   JobSource,
   JobWorkMode,
 } from "@careerpilot/shared";
-
-interface CounterDocument extends Document<string> {
-  _id: string;
-  seq: number;
-}
-
-const counterSchema = new Schema<CounterDocument>(
-  {
-    _id: { type: String, required: true },
-    seq: { type: Number, required: true, default: 0 },
-  },
-  { collection: "counters", timestamps: false },
-);
-
-const CounterModel: Model<CounterDocument> =
-  mongoose.models.Counter ?? mongoose.model<CounterDocument>("Counter", counterSchema);
+import { generateNextSequenceNumber } from "./Counter.js";
 
 export async function generateNextInternalJobId(): Promise<string> {
   const year = new Date().getUTCFullYear();
-  const key = `job_${year}`;
-  const updated = await CounterModel.findOneAndUpdate(
-    { _id: key },
-    { $inc: { seq: 1 } },
-    { upsert: true, new: true },
-  );
-  const seq = updated?.seq ?? 1;
+  const seq = await generateNextSequenceNumber(`job_${year}`);
   return `JOB-${year}-${String(seq).padStart(4, "0")}`;
 }
 
@@ -67,6 +46,7 @@ export interface JobDocument extends Document {
   applicationDeadline: string;
   originalJobUrl: string | null;
   directApplicationUrl: string | null;
+  recruiterContactId: Types.ObjectId | null;
   dedupFingerprint: string;
   jobAvailability: JobAvailability;
   priority: JobPriority;
@@ -133,6 +113,7 @@ const jobSchema = new Schema<JobDocument>(
     applicationDeadline: { type: String, default: "Not Disclosed" },
     originalJobUrl: { type: String, default: null },
     directApplicationUrl: { type: String, default: null },
+    recruiterContactId: { type: Schema.Types.ObjectId, ref: "RecruiterContact", default: null },
     dedupFingerprint: { type: String, required: true },
     jobAvailability: {
       type: String,

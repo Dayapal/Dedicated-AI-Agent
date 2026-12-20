@@ -6,6 +6,9 @@ import type {
   ApiResponse,
   CandidateProfileDto,
   CandidateProfileInput,
+  CompanyDto,
+  CreateAndResearchCompanyInput,
+  CreateRecruiterContactInput,
   HealthResponseData,
   JobAlertImportInput,
   JobDiscoverInput,
@@ -15,6 +18,8 @@ import type {
   ManualJobImportInput,
   PreferencesDto,
   PreferencesInput,
+  RecruiterContactDto,
+  ResearchCompanyInput,
   ResolveSheetConflictInput,
   ResumeAiProposal,
   ResumeDto,
@@ -24,6 +29,7 @@ import type {
   SystemOverviewData,
   UpdateJobInput,
   UpdateResumeInput,
+  VerifyRecruiterContactInput,
 } from "@careerpilot/shared";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
@@ -206,4 +212,49 @@ export const apiClient = {
         body: JSON.stringify(input),
       },
     ),
+
+  listCompanies: (params?: { search?: string; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.search) qs.set("search", params.search);
+    if (params?.status) qs.set("status", params.status);
+    const suffix = qs.toString();
+    return requestJson<CompanyDto[]>(`/companies${suffix ? `?${suffix}` : ""}`);
+  },
+  createOrResearchCompany: (input: CreateAndResearchCompanyInput) =>
+    requestJson<CompanyDto>("/companies", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  researchCompanyById: (id: string, input: ResearchCompanyInput = {}) =>
+    requestJson<CompanyDto>(`/companies/${encodeURIComponent(id)}/research`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  deleteCompany: (id: string) =>
+    requestJson<{ deletedId: string }>(`/companies/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  listContacts: (params?: { search?: string; status?: string; companyId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.search) qs.set("search", params.search);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.companyId) qs.set("companyId", params.companyId);
+    const suffix = qs.toString();
+    return requestJson<RecruiterContactDto[]>(`/contacts${suffix ? `?${suffix}` : ""}`);
+  },
+  createOrUpdateContact: (input: CreateRecruiterContactInput) =>
+    requestJson<{ contact: RecruiterContactDto; outcome: "created" | "updated" }>("/contacts", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  verifyContact: (id: string, input: VerifyRecruiterContactInput) =>
+    requestJson<RecruiterContactDto>(`/contacts/${encodeURIComponent(id)}/verify`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  deleteContact: (id: string) =>
+    requestJson<{ deletedId: string }>(`/contacts/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
 };

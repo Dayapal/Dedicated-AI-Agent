@@ -6,6 +6,8 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { JobSearchPage } from "./pages/JobSearchPage";
 import { AllJobsPage } from "./pages/AllJobsPage";
 import { JobDetailsPage } from "./pages/JobDetailsPage";
+import { CompanyResearchPage } from "./pages/CompanyResearchPage";
+import { HrContactsPage } from "./pages/HrContactsPage";
 import { GoogleSheetsPage } from "./pages/GoogleSheetsPage";
 import { ResumeManagerPage } from "./pages/ResumeManagerPage";
 import { CandidateProfilePage } from "./pages/CandidateProfilePage";
@@ -17,6 +19,8 @@ const ACTIVE_ROUTES = new Set([
   "/job-search",
   "/jobs",
   "/jobs/details",
+  "/companies",
+  "/contacts",
   "/resumes",
   "/profile",
   "/integrations/google-sheets",
@@ -37,6 +41,8 @@ export function AppContent() {
         <Route path="/jobs" element={<AllJobsPage />} />
         <Route path="/jobs/details" element={<JobDetailsPage />} />
         <Route path="/jobs/:id" element={<JobDetailsPage />} />
+        <Route path="/companies" element={<CompanyResearchPage />} />
+        <Route path="/contacts" element={<HrContactsPage />} />
         <Route path="/resumes" element={<ResumeManagerPage />} />
         <Route path="/profile" element={<CandidateProfilePage />} />
         <Route path="/integrations/google-sheets" element={<GoogleSheetsPage />} />
