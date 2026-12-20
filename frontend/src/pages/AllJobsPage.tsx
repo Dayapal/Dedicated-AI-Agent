@@ -9,7 +9,7 @@ import type {
   JobWorkMode,
   MatchClassification,
 } from "@careerpilot/shared";
-import { ExternalLink, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
+import { ExternalLink, FileCheck2, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
 import { apiClient } from "../services/apiClient";
 
 const SOURCES: JobSource[] = [
@@ -183,6 +183,23 @@ export function AllJobsPage() {
       setError(err instanceof Error ? err.message : "Batch match evaluation failed.");
     } finally {
       setBatchEvaluating(false);
+    }
+  };
+
+  const handlePrepareApplication = async (job: JobDto) => {
+    setBusyId(job._id);
+    setError(null);
+    setNotice(null);
+    try {
+      const app = await apiClient.prepareApplication(job._id);
+      setNotice(
+        `Prepared ${app.internalApplicationId} for ${job.internalJobId} (${app.applicationStatus}). Review in Application Queue.`,
+      );
+      await loadJobs();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to prepare application.");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -452,6 +469,16 @@ export function AllJobsPage() {
                       </option>
                     ))}
                   </select>
+
+                  <button
+                    type="button"
+                    disabled={busyId === job._id}
+                    onClick={() => void handlePrepareApplication(job)}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                  >
+                    <FileCheck2 className="h-3 w-3" />
+                    Prepare
+                  </button>
 
                   <button
                     type="button"

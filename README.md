@@ -2,7 +2,7 @@
 
 **CareerPilot AI** is a dedicated, privacy-first personal AI job search and application assistant built with TypeScript, React, Express, MongoDB, Gemini (`@google/genai`), Playwright, and the official Google Workspace APIs (Google Sheets, Gmail, and OAuth 2.0).
 
-> **Current Status:** **Phase 8 (Browser Authorization)** — Dedicated Playwright persistent browser profiles (`data/browser-profiles/<platform>`), exact hostname allowlist route guards, CAPTCHA/OTP/Auth pause detection, backend permission enforcement middleware (`PATCH /api/v1/preferences/permissions`), global Emergency Stop & Resume controls, and `/integrations/browser` + `/permissions` React pages are active.
+> **Current Status:** **Phase 9 (Application Preparation)** — Duplicate application guard, tailored cover letters & verified screening Q&A strictly from active approved resume/profile facts, `Needs Clarification` pause flow, explicit `approvals` gate, manual submission confirmation, `All Jobs` (`AN`–`AP`) + `Applied Jobs` (`A`–`U`) Google Sheets sync, and the `Application Queue` React view are active.
 
 ---
 

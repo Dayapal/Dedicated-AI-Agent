@@ -35,9 +35,10 @@ export function DashboardPage() {
             CareerPilot AI — System Foundation
           </h1>
           <p className="text-sm text-slate-600">
-            Phase 8 active: Resume Intelligence, Candidate Profile, Gemini AI parsing, Job
+            Phase 9 active: Resume Intelligence, Candidate Profile, Gemini AI parsing, Job
             Discovery, Google Sheets 10-tab sync, Company &amp; HR Research, Explainable Job
-            Matching, and Browser Authorization / Emergency Stop controls are live.
+            Matching, Browser Authorization / Emergency Stop, and Application Preparation Queue are
+            live.
           </p>
         </div>
         {lastCheckedAt && (

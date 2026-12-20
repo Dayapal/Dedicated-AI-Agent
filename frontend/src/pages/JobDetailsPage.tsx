@@ -7,7 +7,7 @@ import type {
   JobMatchDto,
   JobPriority,
 } from "@careerpilot/shared";
-import { ArrowLeft, ExternalLink, RefreshCw, Save, Sparkles } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileCheck2, RefreshCw, Save, Sparkles } from "lucide-react";
 import { apiClient } from "../services/apiClient";
 
 const STATUSES: JobApplicationStatus[] = [
@@ -40,6 +40,7 @@ export function JobDetailsPage() {
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -143,6 +144,27 @@ export function JobDetailsPage() {
     }
   };
 
+  const handlePrepareApplication = async () => {
+    if (!job) return;
+    setPreparing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const prepared = await apiClient.prepareApplication(job._id);
+      if (prepared.applicationStatus === "Ready for Review") {
+        setJob({ ...job, applicationStatus: "Ready for Review" });
+        setApplicationStatus("Ready for Review");
+      }
+      setNotice(
+        `Prepared ${prepared.internalApplicationId} (${prepared.applicationStatus}). Open Application Queue to review & approve.`,
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to prepare application package.");
+    } finally {
+      setPreparing(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="mx-auto max-w-5xl rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
@@ -181,6 +203,15 @@ export function JobDetailsPage() {
           Back to All Jobs
         </Link>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={preparing}
+            onClick={() => void handlePrepareApplication()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            <FileCheck2 className="h-3.5 w-3.5" />
+            {preparing ? "Preparing..." : "Prepare Application"}
+          </button>
           <button
             type="button"
             disabled={evaluating}

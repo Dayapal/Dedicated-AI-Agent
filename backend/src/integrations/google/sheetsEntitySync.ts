@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
 import type { sheets_v4 } from "googleapis";
 import type { Types } from "mongoose";
+import type { ApplicationDocument } from "../../models/Application.js";
 import type { CompanyDocument } from "../../models/Company.js";
 import type { JobDocument } from "../../models/Job.js";
+import type { JobMatchDocument } from "../../models/JobMatch.js";
 import type { RecruiterContactDocument } from "../../models/RecruiterContact.js";
 import { SpreadsheetSyncRecordModel } from "../../models/SpreadsheetSyncRecord.js";
 import {
@@ -11,6 +13,11 @@ import {
   sanitizeSheetTextPreview,
 } from "../../utils/sheetSanitizer.js";
 import type { SheetsClientAdapter } from "./sheetsSyncService.js";
+
+function formatDateYmd(date: Date | null | undefined): string {
+  if (!date) return "";
+  return date.toISOString().slice(0, 10);
+}
 
 function formatDateTimeYmdHm(date: Date | null | undefined): string {
   if (!date) return "";
@@ -100,17 +107,69 @@ export function mapContactToSheetsCells(
   return { rawRow, hyperlinkCells, hash };
 }
 
+export function mapApplicationToAppliedJobsCells(
+  app: ApplicationDocument,
+  linkedJob?: JobDocument | null,
+  linkedMatch?: JobMatchDocument | null,
+  linkedContact?: RecruiterContactDocument | null,
+): {
+  rawRow: string[];
+  hyperlinkCells: Array<{ col: string; value: string }>;
+  numericCells: Array<{ col: string; value: number }>;
+  hash: string;
+} {
+  const applyUrl = linkedJob?.directApplicationUrl ?? linkedJob?.originalJobUrl ?? null;
+  const matchScoreVal =
+    linkedMatch && linkedMatch.overallScore !== null && linkedMatch.overallScore !== undefined
+      ? linkedMatch.overallScore
+      : null;
+
+  const rawRow: string[] = [
+    sanitizeSheetCell(app.internalApplicationId), // A (0) Application ID
+    sanitizeSheetCell(app.internalJobId), // B (1) Internal Job ID
+    sanitizeSheetCell(app.companyName), // C (2) Company Name
+    sanitizeSheetCell(app.jobTitle), // D (3) Job Title
+    formatDateYmd(app.appliedAt), // E (4) Application Date
+    sanitizeSheetCell(linkedJob?.jobSource ?? app.submissionMode), // F (5) Application Source
+    sanitizeSheetCell(applyUrl ?? "Not Available"), // G (6) Application URL
+    sanitizeSheetCell(linkedJob?.salaryDisplay || "Not Disclosed"), // H (7) Salary Range
+    sanitizeSheetCell(linkedJob?.jobLocation || "Not Disclosed"), // I (8) Location
+    matchScoreVal !== null ? String(matchScoreVal) : "Unknown", // J (9) Match Score
+    sanitizeSheetCell(app.resumeVersionLabel), // K (10) Resume Version
+    sanitizeSheetCell(app.coverLetterStatus), // L (11) Cover Letter Status
+    sanitizeSheetCell(app.applicationConfirmation), // M (12) Application Confirmation
+    sanitizeSheetCell(app.applicationStatus), // N (13) Application Status
+    sanitizeSheetCell(linkedContact?.officialRecruitmentEmail ?? "Not Available"), // O (14) Recruiter Email
+    sanitizeSheetCell(linkedContact?.publicRecruitmentPhone ?? ""), // P (15) Recruiter Phone Number
+    "", // Q (16) Follow-up Date (Phase 14)
+    sanitizeSheetCell(app.recruiterResponse || "No Response"), // R (17) Recruiter Response
+    "Not Scheduled", // S (18) Interview Status (Phase 14)
+    sanitizeSheetCell(app.finalOutcome || "Pending"), // T (19) Final Outcome
+    sanitizeSheetCell(app.notes ?? ""), // U (20) Notes
+  ];
+
+  const hyperlinkCells: Array<{ col: string; value: string }> = [
+    { col: "G", value: buildSafeHyperlinkFormula(applyUrl, "Application Link") },
+  ];
+  const numericCells: Array<{ col: string; value: number }> =
+    matchScoreVal !== null ? [{ col: "J", value: matchScoreVal }] : [];
+
+  const hash = crypto.createHash("sha256").update(JSON.stringify(rawRow)).digest("hex");
+  return { rawRow, hyperlinkCells, numericCells, hash };
+}
+
 async function syncMappedTabRows(options: {
   adapter: SheetsClientAdapter;
   userId: Types.ObjectId;
   spreadsheetId: string;
-  worksheetName: "Company Research" | "HR and Recruiter Contacts";
-  entityType: "company" | "contact";
+  worksheetName: "Company Research" | "HR and Recruiter Contacts" | "Applied Jobs";
+  entityType: "company" | "contact" | "application";
   lastColLetter: string;
   items: Array<{
     internalId: string;
     rawRow: string[];
     hyperlinkCells: Array<{ col: string; value: string }>;
+    numericCells?: Array<{ col: string; value: number }>;
     hash: string;
     notes: string;
   }>;
@@ -158,6 +217,12 @@ async function syncMappedTabRows(options: {
             values: [[h.value]],
           });
         }
+      }
+      for (const n of item.numericCells ?? []) {
+        hyperlinkUpdates.push({
+          range: `'${options.worksheetName}'!${n.col}${existingRow}`,
+          values: [[n.value]],
+        });
       }
       updated += 1;
 
@@ -210,6 +275,12 @@ async function syncMappedTabRows(options: {
             values: [[h.value]],
           });
         }
+      }
+      for (const n of item.numericCells ?? []) {
+        hyperlinkUpdates.push({
+          range: `'${options.worksheetName}'!${n.col}${rowNum}`,
+          values: [[n.value]],
+        });
       }
 
       await SpreadsheetSyncRecordModel.findOneAndUpdate(
@@ -302,4 +373,55 @@ export async function syncCompaniesAndContactsTabs(options: {
     created: companyRes.created + contactRes.created,
     updated: companyRes.updated + contactRes.updated,
   };
+}
+
+export async function syncAppliedJobsTab(options: {
+  adapter: SheetsClientAdapter;
+  userId: Types.ObjectId;
+  spreadsheetId: string;
+  applications: ApplicationDocument[];
+  jobById: Map<string, JobDocument>;
+  matchByJobId: Map<string, JobMatchDocument>;
+  contactById: Map<string, RecruiterContactDocument>;
+  contactByJobId: Map<string, RecruiterContactDocument>;
+}): Promise<{ created: number; updated: number }> {
+  const submittedApps = options.applications.filter(
+    (app) =>
+      app.appliedAt !== null ||
+      app.applicationStatus === "Applied" ||
+      app.applicationStatus === "Interview Scheduled" ||
+      app.applicationStatus === "Rejected" ||
+      app.applicationStatus === "Offer Received" ||
+      app.applicationStatus === "Follow-up Pending" ||
+      app.applicationStatus === "Withdrawn",
+  );
+
+  return syncMappedTabRows({
+    adapter: options.adapter,
+    userId: options.userId,
+    spreadsheetId: options.spreadsheetId,
+    worksheetName: "Applied Jobs",
+    entityType: "application",
+    lastColLetter: "U",
+    items: submittedApps.map((app) => {
+      const linkedJob = options.jobById.get(String(app.jobId)) ?? null;
+      const linkedMatch = options.matchByJobId.get(String(app.jobId)) ?? null;
+      const linkedContact =
+        (linkedJob?.recruiterContactId
+          ? options.contactById.get(String(linkedJob.recruiterContactId))
+          : null) ??
+        options.contactByJobId.get(app.internalJobId) ??
+        options.contactByJobId.get(String(app.jobId)) ??
+        null;
+      const mapped = mapApplicationToAppliedJobsCells(app, linkedJob, linkedMatch, linkedContact);
+      return {
+        internalId: app.internalApplicationId,
+        rawRow: mapped.rawRow,
+        hyperlinkCells: mapped.hyperlinkCells,
+        numericCells: mapped.numericCells,
+        hash: mapped.hash,
+        notes: app.notes ?? "",
+      };
+    }),
+  });
 }

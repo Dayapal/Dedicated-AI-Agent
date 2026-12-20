@@ -4,6 +4,9 @@ import type {
   AiStatusDto,
   AiToolDescriptorDto,
   ApiResponse,
+  ApplicationDto,
+  ApplicationQueueStatus,
+  ApproveApplicationInput,
   AuthorizeBrowserInput,
   BatchEvaluateSummary,
   BrowserNavigationCheckResult,
@@ -12,7 +15,9 @@ import type {
   CandidateProfileDto,
   CandidateProfileInput,
   CheckBrowserNavigationInput,
+  ClarifyApplicationInput,
   CompanyDto,
+  ConfirmSubmittedApplicationInput,
   CreateAndResearchCompanyInput,
   CreateRecruiterContactInput,
   EmergencyStatusDto,
@@ -28,6 +33,7 @@ import type {
   ManualJobImportInput,
   PreferencesDto,
   PreferencesInput,
+  PrepareApplicationInput,
   RecruiterContactDto,
   ResearchCompanyInput,
   ResolveSheetConflictInput,
@@ -37,6 +43,7 @@ import type {
   SheetsStatusDto,
   SheetsSyncResultDto,
   SystemOverviewData,
+  UpdateApplicationInput,
   UpdateBrowserPolicyInput,
   UpdateJobInput,
   UpdateResumeInput,
@@ -332,4 +339,44 @@ export const apiClient = {
     requestJson<EmergencyStatusDto>("/system/emergency-stop", { method: "POST" }),
   resumeEmergencyStop: () =>
     requestJson<EmergencyStatusDto>("/system/emergency-resume", { method: "POST" }),
+
+  listApplications: (params?: { status?: ApplicationQueueStatus; jobId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.jobId) qs.set("jobId", params.jobId);
+    const suffix = qs.toString();
+    return requestJson<ApplicationDto[]>(`/applications${suffix ? `?${suffix}` : ""}`);
+  },
+  prepareApplication: (jobId: string, input: Partial<PrepareApplicationInput> = {}) =>
+    requestJson<ApplicationDto>(`/applications/prepare/${encodeURIComponent(jobId)}`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateApplication: (id: string, input: UpdateApplicationInput) =>
+    requestJson<ApplicationDto>(`/applications/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  clarifyApplication: (id: string, input: ClarifyApplicationInput) =>
+    requestJson<ApplicationDto>(`/applications/${encodeURIComponent(id)}/clarify`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  approveApplication: (id: string, input: Partial<ApproveApplicationInput> = {}) =>
+    requestJson<ApplicationDto>(`/applications/${encodeURIComponent(id)}/approve`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  confirmApplicationSubmitted: (
+    id: string,
+    input: Partial<ConfirmSubmittedApplicationInput> = {},
+  ) =>
+    requestJson<ApplicationDto>(`/applications/${encodeURIComponent(id)}/confirm-submitted`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  deleteApplication: (id: string) =>
+    requestJson<{ deletedId: string }>(`/applications/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
 };

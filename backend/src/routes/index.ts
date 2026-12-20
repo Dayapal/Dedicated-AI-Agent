@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { aiRouter } from "./ai.routes.js";
+import { applicationsRouter } from "./applications.routes.js";
 import { browserRouter } from "./browser.routes.js";
 import { companiesRouter } from "./companies.routes.js";
 import { contactsRouter } from "./contacts.routes.js";
@@ -16,6 +17,7 @@ import { preferencesRouter } from "./preferences.routes.js";
 export const apiV1Router = Router();
 
 apiV1Router.use("/ai", aiRouter);
+apiV1Router.use("/applications", applicationsRouter);
 apiV1Router.use("/browser", browserRouter);
 apiV1Router.use("/companies", companiesRouter);
 apiV1Router.use("/contacts", contactsRouter);

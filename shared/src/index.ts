@@ -1031,6 +1031,149 @@ export const emergencyStatusDtoSchema = z.object({
 });
 export type EmergencyStatusDto = z.infer<typeof emergencyStatusDtoSchema>;
 
+// --- Phase 9: Application Preparation & Review Packages ---
+
+export const screeningQuestionStatusSchema = z.enum(["Answered", "Needs Clarification"]);
+export type ScreeningQuestionStatus = z.infer<typeof screeningQuestionStatusSchema>;
+
+export const submissionModeSchema = z.enum(["BrowserAssistant", "ManualHandoff", "OfficialATS"]);
+export type SubmissionMode = z.infer<typeof submissionModeSchema>;
+
+export const applicationConfirmationSchema = z.enum([
+  "Pending",
+  "Verified Receipt",
+  "User Confirmed",
+]);
+export type ApplicationConfirmation = z.infer<typeof applicationConfirmationSchema>;
+
+export const applicationQueueStatusSchema = z.enum([
+  "Needs Clarification",
+  "Ready for Review",
+  "Applied",
+  "Interview Scheduled",
+  "Rejected",
+  "Offer Received",
+  "Follow-up Pending",
+  "Withdrawn",
+]);
+export type ApplicationQueueStatus = z.infer<typeof applicationQueueStatusSchema>;
+
+export const coverLetterStatusSchema = z.enum(["Drafted", "Approved", "Needs Clarification"]);
+export type CoverLetterStatus = z.infer<typeof coverLetterStatusSchema>;
+
+export const approvalActionTypeSchema = z.enum([
+  "SubmitApplication",
+  "UploadResume",
+  "CreateSpreadsheet",
+  "BrowserManualLogin",
+  "ResolveSyncConflict",
+]);
+export type ApprovalActionType = z.infer<typeof approvalActionTypeSchema>;
+
+export const approvalStatusSchema = z.enum(["Pending", "Approved", "Rejected", "Expired"]);
+export type ApprovalStatus = z.infer<typeof approvalStatusSchema>;
+
+export const screeningAnswerItemSchema = z.object({
+  key: z.string(),
+  question: z.string(),
+  answer: z.string(),
+  required: z.boolean().default(true),
+  sourceFact: z.string().default(""),
+  status: screeningQuestionStatusSchema,
+});
+export type ScreeningAnswerItem = z.infer<typeof screeningAnswerItemSchema>;
+
+export const applicationDtoSchema = z.object({
+  _id: z.string(),
+  internalApplicationId: z.string(),
+  jobId: z.string(),
+  internalJobId: z.string(),
+  companyName: z.string(),
+  jobTitle: z.string(),
+  jobLocation: z.string(),
+  salaryDisplay: z.string(),
+  originalJobUrl: z.string(),
+  directApplicationUrl: z.string(),
+  resumeId: z.string(),
+  resumeVersionLabel: z.string(),
+  coverLetterText: z.string(),
+  coverLetterStatus: coverLetterStatusSchema,
+  screeningAnswers: z.array(screeningAnswerItemSchema),
+  unansweredQuestions: z.array(z.string()),
+  submissionMode: submissionModeSchema,
+  applicationConfirmation: applicationConfirmationSchema,
+  applicationStatus: applicationQueueStatusSchema,
+  approvalId: z.string().nullable(),
+  approvalStatus: approvalStatusSchema.nullable(),
+  appliedAt: z.string().nullable(),
+  recruiterResponse: z.string(),
+  finalOutcome: z.string(),
+  notes: z.string(),
+  preparedMode: z.enum(["deterministic", "deterministic+ai"]),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ApplicationDto = z.infer<typeof applicationDtoSchema>;
+
+export const prepareScreeningQuestionInputSchema = z.union([
+  z.string().trim().min(2).max(400),
+  z.object({
+    key: z.string().trim().max(80).optional(),
+    question: z.string().trim().min(2).max(400),
+    required: z.boolean().default(true),
+  }),
+]);
+
+export const prepareApplicationInputSchema = z.object({
+  screeningQuestions: z.array(prepareScreeningQuestionInputSchema).max(25).default([]),
+  submissionMode: submissionModeSchema.default("ManualHandoff"),
+  useAiDraft: z.boolean().default(false),
+  notes: z.string().max(4000).default(""),
+});
+export type PrepareApplicationInput = z.infer<typeof prepareApplicationInputSchema>;
+
+export const clarifyApplicationInputSchema = z.object({
+  answers: z
+    .array(
+      z.object({
+        question: z.string().trim().min(1),
+        answer: z.string().trim().min(1, "Answer cannot be blank.").max(4000),
+      }),
+    )
+    .default([]),
+  coverLetterText: z.string().trim().min(10).max(12000).optional(),
+  notes: z.string().max(4000).optional(),
+});
+export type ClarifyApplicationInput = z.infer<typeof clarifyApplicationInputSchema>;
+
+export const updateApplicationInputSchema = z.object({
+  coverLetterText: z.string().trim().min(10).max(12000).optional(),
+  submissionMode: submissionModeSchema.optional(),
+  notes: z.string().max(4000).optional(),
+});
+export type UpdateApplicationInput = z.infer<typeof updateApplicationInputSchema>;
+
+export const approveApplicationInputSchema = z.object({
+  decisionNotes: z.string().max(1000).default(""),
+});
+export type ApproveApplicationInput = z.infer<typeof approveApplicationInputSchema>;
+
+export const confirmSubmittedApplicationInputSchema = z.object({
+  submissionMode: submissionModeSchema.optional(),
+  confirmationNotes: z.string().max(1000).optional(),
+  appliedAt: z.string().optional(),
+});
+export type ConfirmSubmittedApplicationInput = z.infer<
+  typeof confirmSubmittedApplicationInputSchema
+>;
+
+export const aiCoverLetterDraftSchema = z
+  .object({
+    coverLetterText: z.string().trim().min(50).max(8000),
+  })
+  .strict();
+export type AiCoverLetterDraft = z.infer<typeof aiCoverLetterDraftSchema>;
+
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
   structuredData: resumeStructuredDataSchema.optional(),
@@ -1191,7 +1334,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Application Queue",
     path: "/applications/queue",
     targetPhase: 9,
-    status: "planned",
+    status: "active",
     summary: "Prepared cover letters, screening answers, and human review packages.",
   },
   {
