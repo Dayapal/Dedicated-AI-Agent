@@ -15,8 +15,12 @@ import type {
   ManualJobImportInput,
   PreferencesDto,
   PreferencesInput,
+  ResolveSheetConflictInput,
   ResumeAiProposal,
   ResumeDto,
+  SheetSyncConflictDto,
+  SheetsStatusDto,
+  SheetsSyncResultDto,
   SystemOverviewData,
   UpdateJobInput,
   UpdateResumeInput,
@@ -170,4 +174,36 @@ export const apiClient = {
     requestJson<{ deletedId: string }>(`/jobs/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
+
+  getGoogleAuthUrl: () => requestJson<{ authUrl: string }>("/google/auth-url"),
+  disconnectGoogle: () =>
+    requestJson<{ disconnected: boolean }>("/google/disconnect", { method: "POST" }),
+  getSheetsStatus: () => requestJson<SheetsStatusDto>("/sheets/status"),
+  createTrackerSpreadsheet: () =>
+    requestJson<{
+      spreadsheetId: string;
+      spreadsheetUrl: string;
+      spreadsheetTitle: string;
+      connectedAt: string;
+    }>("/sheets/create", { method: "POST" }),
+  connectExistingSpreadsheet: (spreadsheetId: string) =>
+    requestJson<{
+      spreadsheetId: string;
+      spreadsheetUrl: string;
+      spreadsheetTitle: string;
+      connectedAt: string;
+    }>("/sheets/connect", {
+      method: "POST",
+      body: JSON.stringify({ spreadsheetId }),
+    }),
+  syncSheetsNow: () => requestJson<SheetsSyncResultDto>("/sheets/sync-now", { method: "POST" }),
+  listSheetsConflicts: () => requestJson<SheetSyncConflictDto[]>("/sheets/conflicts"),
+  resolveSheetsConflict: (id: string, input: ResolveSheetConflictInput) =>
+    requestJson<{ resolvedId: string; resolution: "keep_mongo" | "accept_sheet" }>(
+      `/sheets/conflicts/${encodeURIComponent(id)}/resolve`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    ),
 };

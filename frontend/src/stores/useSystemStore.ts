@@ -18,7 +18,7 @@ interface SystemState {
 export const useSystemStore = create<SystemState>((set) => ({
   health: null,
   overview: {
-    currentPhase: 4,
+    currentPhase: 5,
     operatingMode: "Review Mode",
     emergencyStopSupported: false,
     modules: DASHBOARD_MODULES,

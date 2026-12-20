@@ -581,6 +581,94 @@ export const jobIngestionSummarySchema = z.object({
 
 export type JobIngestionSummary = z.infer<typeof jobIngestionSummarySchema>;
 
+// --- Phase 5: Google OAuth & Sheets Foundation ---
+
+export const googleIntegrationStatusSchema = z.enum([
+  "Connected",
+  "Disconnected",
+  "Expired",
+  "Paused",
+]);
+export type GoogleIntegrationStatus = z.infer<typeof googleIntegrationStatusSchema>;
+
+export const connectSpreadsheetInputSchema = z.object({
+  spreadsheetId: z
+    .string()
+    .trim()
+    .min(10, "Google Spreadsheet ID must be at least 10 characters.")
+    .max(120)
+    .regex(/^[a-zA-Z0-9_-]+$/, "Spreadsheet ID contains invalid characters."),
+});
+
+export type ConnectSpreadsheetInput = z.infer<typeof connectSpreadsheetInputSchema>;
+
+export const synchronizationJobDtoSchema = z.object({
+  _id: z.string(),
+  jobType: z.enum(["PushEntities", "PullEditableFields", "FormatSheet", "RebuildAnalytics"]),
+  status: z.enum(["Pending", "Processing", "Completed", "Failed", "DeadLetter"]),
+  attemptCount: z.number().int().min(0),
+  maxAttempts: z.number().int().min(1),
+  nextRetryAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+  createdAt: z.string(),
+  completedAt: z.string().nullable(),
+});
+
+export type SynchronizationJobDto = z.infer<typeof synchronizationJobDtoSchema>;
+
+export const sheetSyncConflictDtoSchema = z.object({
+  _id: z.string(),
+  spreadsheetId: z.string(),
+  worksheetName: z.string(),
+  entityType: z.string(),
+  entityInternalId: z.string(),
+  mongoValues: z.record(z.string(), z.string()),
+  sheetValues: z.record(z.string(), z.string()),
+  detectedAt: z.string(),
+});
+
+export type SheetSyncConflictDto = z.infer<typeof sheetSyncConflictDtoSchema>;
+
+export const resolveSheetConflictInputSchema = z.object({
+  resolution: z.enum(["keep_mongo", "accept_sheet"]),
+});
+
+export type ResolveSheetConflictInput = z.infer<typeof resolveSheetConflictInputSchema>;
+
+export const sheetsStatusDtoSchema = z.object({
+  oauthConfigured: z.boolean(),
+  integrationStatus: googleIntegrationStatusSchema,
+  scopes: z.array(z.string()),
+  spreadsheet: z
+    .object({
+      spreadsheetId: z.string(),
+      spreadsheetUrl: z.string(),
+      spreadsheetTitle: z.string(),
+      connectedAt: z.string(),
+    })
+    .nullable(),
+  lastSyncedAt: z.string().nullable(),
+  pendingCount: z.number().int().min(0),
+  failedCount: z.number().int().min(0),
+  conflictCount: z.number().int().min(0),
+  syncedRecordsCount: z.number().int().min(0),
+  recentJobs: z.array(synchronizationJobDtoSchema),
+});
+
+export type SheetsStatusDto = z.infer<typeof sheetsStatusDtoSchema>;
+
+export const sheetsSyncResultDtoSchema = z.object({
+  spreadsheetId: z.string(),
+  spreadsheetUrl: z.string(),
+  pushedCreated: z.number().int().min(0),
+  pushedUpdated: z.number().int().min(0),
+  pulledUpdates: z.number().int().min(0),
+  conflictsDetected: z.number().int().min(0),
+  syncedAt: z.string(),
+});
+
+export type SheetsSyncResultDto = z.infer<typeof sheetsSyncResultDtoSchema>;
+
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
   structuredData: resumeStructuredDataSchema.optional(),
@@ -805,7 +893,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Google Sheets Integration",
     path: "/integrations/google-sheets",
     targetPhase: 5,
-    status: "planned",
+    status: "active",
     summary: "OAuth connection, 10-tab tracker creation, and Mongo-to-Sheets sync.",
   },
   {
