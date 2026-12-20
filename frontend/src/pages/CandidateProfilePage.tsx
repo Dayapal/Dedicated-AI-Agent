@@ -10,7 +10,6 @@ import { Save, ShieldCheck, Sliders, UserCheck } from "lucide-react";
 import { apiClient } from "../services/apiClient";
 import { SkillsCategoryInputs } from "../components/SkillsCategoryInputs";
 import { formatCommaList, parseCommaList } from "../utils/commaList";
-
 const DEFAULT_PROFILE: CandidateProfileInput = {
   fullName: "",
   email: "",
@@ -160,7 +159,6 @@ export function CandidateProfilePage() {
           application preparation agents.
         </p>
       </div>
-
       {error && (
         <div
           role="alert"
