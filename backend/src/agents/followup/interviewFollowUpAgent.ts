@@ -84,12 +84,12 @@ export async function createInterviewRecord(
 
   const candidateSkills = resume
     ? [
-        ...resume.structuredData.skillsByCategory.languages,
-        ...resume.structuredData.skillsByCategory.frontend,
-        ...resume.structuredData.skillsByCategory.backend,
-        ...resume.structuredData.skillsByCategory.database,
-        ...resume.structuredData.skillsByCategory.deployment,
-        ...resume.structuredData.skillsByCategory.other,
+        ...(resume.structuredData.skillsByCategory.languages ?? []),
+        ...(resume.structuredData.skillsByCategory.frontend ?? []),
+        ...(resume.structuredData.skillsByCategory.backend ?? []),
+        ...(resume.structuredData.skillsByCategory.database ?? []),
+        ...(resume.structuredData.skillsByCategory.deployment ?? []),
+        ...(resume.structuredData.skillsByCategory.other ?? []),
       ]
     : [];
 
@@ -424,9 +424,9 @@ export async function generateFollowUpDraft(
   const greetingName = followUp.recruiterName || "Hiring Team";
   const topSkills = resume
     ? [
-        ...resume.structuredData.skillsByCategory.languages,
-        ...resume.structuredData.skillsByCategory.frontend,
-        ...resume.structuredData.skillsByCategory.backend,
+        ...(resume.structuredData.skillsByCategory.languages ?? []),
+        ...(resume.structuredData.skillsByCategory.frontend ?? []),
+        ...(resume.structuredData.skillsByCategory.backend ?? []),
       ].slice(0, 4)
     : [];
 
