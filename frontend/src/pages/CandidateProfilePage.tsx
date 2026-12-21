@@ -84,7 +84,6 @@ export function CandidateProfilePage() {
     prefs.matchingWeights.location +
     prefs.matchingWeights.role +
     prefs.matchingWeights.salary;
-
   const handleSaveProfile = async (event: FormEvent) => {
     event.preventDefault();
     setSavingProfile(true);
@@ -139,7 +138,6 @@ export function CandidateProfilePage() {
         : [...prefs.employmentTypes, empType],
     });
   };
-
   if (loading) {
     return (
       <div className="mx-auto max-w-5xl rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
