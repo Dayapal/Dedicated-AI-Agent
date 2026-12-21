@@ -1,12 +1,15 @@
 import type {
   AcceptAiProposalInput,
+  AgentRunDto,
   AiExecutionMeta,
   AiStatusDto,
   AiToolDescriptorDto,
   ApiResponse,
   ApplicationDto,
   ApplicationQueueStatus,
+  ApprovalDto,
   ApproveApplicationInput,
+  AuditLogDto,
   AuthorizeBrowserInput,
   BatchEvaluateSummary,
   BrowserFormFillResult,
@@ -22,6 +25,7 @@ import type {
   ConfirmSubmittedApplicationInput,
   CreateAndResearchCompanyInput,
   CreateRecruiterContactInput,
+  DecideApprovalInput,
   EmergencyStatusDto,
   EvaluateBatchMatchesInput,
   EvaluateMatchInput,
@@ -36,6 +40,7 @@ import type {
   JobListQuery,
   JobMatchDto,
   ManualJobImportInput,
+  OrchestratorRunInput,
   PreferencesDto,
   PreferencesInput,
   PrepareApplicationInput,
@@ -417,4 +422,26 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+
+  runOrchestrator: (input: Partial<OrchestratorRunInput> = {}) =>
+    requestJson<AgentRunDto>("/agents/run", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  listAgentRuns: (limit = 50) => requestJson<AgentRunDto[]>(`/agents/runs?limit=${limit}`),
+  getAgentRun: (id: string) => requestJson<AgentRunDto>(`/agents/runs/${encodeURIComponent(id)}`),
+  listApprovals: () => requestJson<ApprovalDto[]>("/agents/approvals"),
+  decideApproval: (id: string, input: DecideApprovalInput) =>
+    requestJson<ApprovalDto>(`/agents/approvals/${encodeURIComponent(id)}/decide`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  listAuditLogs: (params?: { outcome?: string; action?: string; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.outcome) sp.set("outcome", params.outcome);
+    if (params?.action) sp.set("action", params.action);
+    if (params?.limit) sp.set("limit", String(params.limit));
+    const q = sp.toString();
+    return requestJson<AuditLogDto[]>(`/logs/audit${q ? `?${q}` : ""}`);
+  },
 };

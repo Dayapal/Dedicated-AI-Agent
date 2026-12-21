@@ -35,10 +35,10 @@ export function DashboardPage() {
             CareerPilot AI — System Foundation
           </h1>
           <p className="text-sm text-slate-600">
-            Phase 12 active: WhatsApp click-to-chat drafts (official{" "}
-            <code className="text-xs">wa.me</code> links using verified numbers only), manual
-            sent-status tracking, and <code className="text-xs">WhatsApp Drafts</code> Sheets sync
-            are live.
+            Phase 13 active: Deterministic 14-agent Orchestrator state machine, persistent{" "}
+            <code className="text-xs">agentRuns</code>, explicit human approval gates, sanitized
+            audit logs, and <code className="text-xs">Agent Activity Logs</code> Sheets sync are
+            live.
           </p>
         </div>
         {lastCheckedAt && (

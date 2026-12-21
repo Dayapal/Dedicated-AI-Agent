@@ -15,6 +15,7 @@ import { ApplicationQueuePage } from "./pages/ApplicationQueuePage";
 import { AppliedJobsPage } from "./pages/AppliedJobsPage";
 import { GmailDraftsPage } from "./pages/GmailDraftsPage";
 import { WhatsAppDraftsPage } from "./pages/WhatsAppDraftsPage";
+import { ExecutionLogsPage } from "./pages/ExecutionLogsPage";
 import { ResumeManagerPage } from "./pages/ResumeManagerPage";
 import { CandidateProfilePage } from "./pages/CandidateProfilePage";
 import { PhasePlaceholderPage } from "./pages/PhasePlaceholderPage";
@@ -36,6 +37,7 @@ const ACTIVE_ROUTES = new Set([
   "/applications/applied",
   "/drafts/gmail",
   "/drafts/whatsapp",
+  "/logs",
 ]);
 
 export function AppContent() {
@@ -64,6 +66,7 @@ export function AppContent() {
         <Route path="/applications/applied" element={<AppliedJobsPage />} />
         <Route path="/drafts/gmail" element={<GmailDraftsPage />} />
         <Route path="/drafts/whatsapp" element={<WhatsAppDraftsPage />} />
+        <Route path="/logs" element={<ExecutionLogsPage />} />
         {DASHBOARD_MODULES.filter((m) => !ACTIVE_ROUTES.has(m.path)).map((mod) => (
           <Route key={mod.id} path={mod.path} element={<PhasePlaceholderPage module={mod} />} />
         ))}

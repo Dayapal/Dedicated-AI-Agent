@@ -24,7 +24,7 @@ systemRouter.get("/overview", async (_req: Request, res: Response, next: NextFun
     }
 
     const payload: SystemOverviewData = {
-      currentPhase: 12,
+      currentPhase: 13,
       operatingMode: "Review Mode",
       emergencyStopSupported: true,
       emergencyStopActive,

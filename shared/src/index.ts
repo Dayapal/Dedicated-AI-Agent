@@ -1300,6 +1300,121 @@ export const updateDraftStatusInputSchema = z.object({
 });
 export type UpdateDraftStatusInput = z.infer<typeof updateDraftStatusInputSchema>;
 
+// Phase 13 — Agent Orchestration, Approvals & Execution Logs
+export const agentRunStatusSchema = z.enum(["Running", "Paused", "Completed", "Failed", "Aborted"]);
+export type AgentRunStatus = z.infer<typeof agentRunStatusSchema>;
+
+export const agentTriggerTypeSchema = z.enum(["Manual", "Scheduled"]);
+export type AgentTriggerType = z.infer<typeof agentTriggerTypeSchema>;
+
+export const orchestratorStateSchema = z.enum([
+  "ValidateContext",
+  "DiscoverJobs",
+  "ResearchAndContacts",
+  "ScoreMatches",
+  "PrepareApplications",
+  "AwaitUserReview",
+  "CreateCommsDrafts",
+  "BrowserFormAssist",
+  "SyncSheets",
+  "Completed",
+  "Paused",
+  "Blocked",
+  "Failed",
+  "Aborted",
+]);
+export type OrchestratorState = z.infer<typeof orchestratorStateSchema>;
+
+export const agentRunStepSchema = z.object({
+  step: orchestratorStateSchema,
+  agentName: z.string(),
+  status: z.enum(["completed", "skipped", "paused", "failed", "blocked"]),
+  summary: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string(),
+});
+export type AgentRunStep = z.infer<typeof agentRunStepSchema>;
+
+export const agentRunMetricsSchema = z.object({
+  jobsDiscovered: z.number().int().min(0).default(0),
+  jobsAnalyzed: z.number().int().min(0).default(0),
+  companiesResearched: z.number().int().min(0).default(0),
+  applicationsPrepared: z.number().int().min(0).default(0),
+  applicationsConfirmed: z.number().int().min(0).default(0),
+  emailDraftsCreated: z.number().int().min(0).default(0),
+  whatsappDraftsCreated: z.number().int().min(0).default(0),
+  browserFormsFilled: z.number().int().min(0).default(0),
+});
+export type AgentRunMetrics = z.infer<typeof agentRunMetricsSchema>;
+
+export const agentRunDtoSchema = z.object({
+  _id: z.string(),
+  executionId: z.string(),
+  agentName: z.string(),
+  platform: z.string(),
+  taskName: z.string(),
+  triggerType: agentTriggerTypeSchema,
+  currentState: orchestratorStateSchema,
+  startTime: z.string(),
+  endTime: z.string().nullable(),
+  metrics: agentRunMetricsSchema,
+  steps: z.array(agentRunStepSchema),
+  pendingApprovalIds: z.array(z.string()),
+  sheetsSyncStatus: z.string(),
+  executionStatus: agentRunStatusSchema,
+  sanitizedErrorSummary: z.string(),
+  notes: z.string(),
+});
+export type AgentRunDto = z.infer<typeof agentRunDtoSchema>;
+
+export const orchestratorRunInputSchema = z.object({
+  triggerType: agentTriggerTypeSchema.default("Manual"),
+  taskName: z.string().trim().min(1).max(120).default("Full Pipeline Run"),
+  greenhouseBoards: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
+  leverSites: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
+  manualAlertText: z.string().max(30000).optional(),
+  maxJobsToDiscover: z.number().int().min(1).max(200).optional(),
+  maxApplicationsToPrepare: z.number().int().min(0).max(50).default(3),
+  createGmailDrafts: z.boolean().default(false),
+  createWhatsappDrafts: z.boolean().default(false),
+  fillBrowserForms: z.boolean().default(false),
+  browserPlatform: browserPlatformSchema.optional(),
+  syncSheets: z.boolean().default(true),
+  notes: z.string().max(2000).default(""),
+});
+export type OrchestratorRunInput = z.infer<typeof orchestratorRunInputSchema>;
+
+export const approvalDtoSchema = z.object({
+  _id: z.string(),
+  actionType: approvalActionTypeSchema,
+  targetEntityType: z.string(),
+  targetEntityId: z.string(),
+  status: approvalStatusSchema,
+  requestedAt: z.string(),
+  decidedAt: z.string().nullable(),
+  decisionNotes: z.string(),
+  expiresAt: z.string().nullable(),
+});
+export type ApprovalDto = z.infer<typeof approvalDtoSchema>;
+
+export const decideApprovalInputSchema = z.object({
+  decision: z.enum(["Approved", "Rejected"]),
+  decisionNotes: z.string().trim().max(1000).default(""),
+});
+export type DecideApprovalInput = z.infer<typeof decideApprovalInputSchema>;
+
+export const auditLogDtoSchema = z.object({
+  _id: z.string(),
+  timestamp: z.string(),
+  actor: z.enum(["User", "Orchestrator", "Scheduler", "System"]),
+  action: z.string(),
+  resourceType: z.string(),
+  resourceId: z.string(),
+  outcome: z.enum(["Allowed", "Blocked", "Success", "Error"]),
+  metadata: z.record(z.unknown()),
+});
+export type AuditLogDto = z.infer<typeof auditLogDtoSchema>;
+
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
   structuredData: resumeStructuredDataSchema.optional(),
@@ -1548,7 +1663,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Execution Logs",
     path: "/logs",
     targetPhase: 13,
-    status: "planned",
+    status: "active",
     summary: "Agent run history, sanitized error summaries, and security audit trail.",
   },
   {

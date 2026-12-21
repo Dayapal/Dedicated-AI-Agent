@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { sheets_v4 } from "googleapis";
 import type { Types } from "mongoose";
 import type { ApplicationDocument } from "../../models/Application.js";
+import type { AgentRunDocument } from "../../models/AgentRun.js";
 import type { CommunicationDraftDocument } from "../../models/CommunicationDraft.js";
 import type { CompanyDocument } from "../../models/Company.js";
 import type { JobDocument } from "../../models/Job.js";
@@ -220,6 +221,34 @@ export function mapDraftToWhatsappDraftsCells(draft: CommunicationDraftDocument)
   return { rawRow, hyperlinkCells, hash };
 }
 
+export function mapAgentRunToActivityLogsCells(run: AgentRunDocument): {
+  rawRow: string[];
+  hash: string;
+} {
+  const rawRow: string[] = [
+    sanitizeSheetCell(run.executionId), // A (0) Execution ID
+    formatDateYmd(run.startTime), // B (1) Date
+    formatDateTimeYmdHm(run.startTime), // C (2) Start Time
+    formatDateTimeYmdHm(run.endTime), // D (3) End Time
+    sanitizeSheetCell(run.agentName || "OrchestratorService"), // E (4) Agent Name
+    sanitizeSheetCell(run.platform || "All Permitted"), // F (5) Platform
+    sanitizeSheetCell(run.taskName || "Full Pipeline Run"), // G (6) Task Name
+    String(run.metrics?.jobsDiscovered ?? 0), // H (7) Jobs Discovered
+    String(run.metrics?.jobsAnalyzed ?? 0), // I (8) Jobs Analyzed
+    String(run.metrics?.applicationsPrepared ?? 0), // J (9) Applications Prepared
+    String(run.metrics?.applicationsConfirmed ?? 0), // K (10) Applications Confirmed
+    String(run.metrics?.emailDraftsCreated ?? 0), // L (11) Email Drafts Created
+    String(run.metrics?.whatsappDraftsCreated ?? 0), // M (12) WhatsApp Drafts Created
+    sanitizeSheetCell(run.sheetsSyncStatus || "Pending"), // N (13) Google Sheets Sync Status
+    sanitizeSheetCell(run.executionStatus), // O (14) Execution Status
+    sanitizeSheetTextPreview(run.sanitizedErrorSummary || "", 400), // P (15) Sanitized Error Summary
+    sanitizeSheetCell(run.notes ?? ""), // Q (16) Notes
+  ];
+
+  const hash = crypto.createHash("sha256").update(JSON.stringify(rawRow)).digest("hex");
+  return { rawRow, hash };
+}
+
 async function syncMappedTabRows(options: {
   adapter: SheetsClientAdapter;
   userId: Types.ObjectId;
@@ -229,8 +258,9 @@ async function syncMappedTabRows(options: {
     | "HR and Recruiter Contacts"
     | "Applied Jobs"
     | "Email Drafts"
-    | "WhatsApp Drafts";
-  entityType: "company" | "contact" | "application" | "emailDraft" | "whatsappDraft";
+    | "WhatsApp Drafts"
+    | "Agent Activity Logs";
+  entityType: "company" | "contact" | "application" | "emailDraft" | "whatsappDraft" | "agentRun";
   lastColLetter: string;
   items: Array<{
     internalId: string;
@@ -560,6 +590,32 @@ export async function syncWhatsappDraftsTab(options: {
         hyperlinkCells: mapped.hyperlinkCells,
         hash: mapped.hash,
         notes: d.notes ?? "",
+      };
+    }),
+  });
+}
+
+export async function syncAgentActivityLogsTab(options: {
+  adapter: SheetsClientAdapter;
+  userId: Types.ObjectId;
+  spreadsheetId: string;
+  agentRuns: AgentRunDocument[];
+}): Promise<{ created: number; updated: number }> {
+  return syncMappedTabRows({
+    adapter: options.adapter,
+    userId: options.userId,
+    spreadsheetId: options.spreadsheetId,
+    worksheetName: "Agent Activity Logs",
+    entityType: "agentRun",
+    lastColLetter: "Q",
+    items: options.agentRuns.map((run) => {
+      const mapped = mapAgentRunToActivityLogsCells(run);
+      return {
+        internalId: run.executionId,
+        rawRow: mapped.rawRow,
+        hyperlinkCells: [],
+        hash: mapped.hash,
+        notes: run.notes ?? "",
       };
     }),
   });

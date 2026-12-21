@@ -9,6 +9,7 @@ import {
 } from "@careerpilot/shared";
 import type { Types } from "mongoose";
 import { ApplicationModel, type ApplicationDocument } from "../../models/Application.js";
+import { AgentRunModel } from "../../models/AgentRun.js";
 import { recordAuditLog } from "../../models/AuditLog.js";
 import {
   CommunicationDraftModel,
@@ -26,6 +27,7 @@ import {
 import { SpreadsheetSyncRecordModel } from "../../models/SpreadsheetSyncRecord.js";
 import { SynchronizationJobModel } from "../../models/SynchronizationJob.js";
 import {
+  syncAgentActivityLogsTab,
   syncAppliedJobsTab,
   syncCompaniesAndContactsTabs,
   syncEmailDraftsTab,
@@ -493,6 +495,7 @@ export async function synchronizeJobsWithSheets(
       applications,
       emailDrafts,
       whatsappDrafts,
+      agentRuns,
       existingSyncRecords,
     ] = await Promise.all([
       JobModel.find({ userId }).sort({ dateDiscovered: 1, createdAt: 1 }),
@@ -505,6 +508,7 @@ export async function synchronizeJobsWithSheets(
       ApplicationModel.find({ userId }).sort({ createdAt: 1 }),
       CommunicationDraftModel.find({ userId, channel: "gmail" }).sort({ createdAt: 1 }),
       CommunicationDraftModel.find({ userId, channel: "whatsapp" }).sort({ createdAt: 1 }),
+      AgentRunModel.find({ userId }).sort({ startTime: 1 }).limit(100),
       SpreadsheetSyncRecordModel.find({
         userId,
         spreadsheetId,
@@ -810,6 +814,15 @@ export async function synchronizeJobsWithSheets(
     });
     pushedCreated += whatsappDraftSyncCounts.created;
     pushedUpdated += whatsappDraftSyncCounts.updated;
+
+    const agentLogsSyncCounts = await syncAgentActivityLogsTab({
+      adapter,
+      userId,
+      spreadsheetId,
+      agentRuns,
+    });
+    pushedCreated += agentLogsSyncCounts.created;
+    pushedUpdated += agentLogsSyncCounts.updated;
 
     const syncedAt = new Date();
     syncJob.status = "Completed";
