@@ -12,10 +12,34 @@ describe("env validation & secret redaction", () => {
     ENCRYPTION_KEY: "b".repeat(64),
   };
 
-  it("parses valid Phase 1 environment variables without requiring later-phase keys", () => {
+  it("parses valid Phase 1-3 environment variables with safe AI defaults", () => {
     const parsed = parseEnv(validBase);
     expect(parsed.PORT).toBe(4000);
     expect(parsed.GEMINI_API_KEY).toBeUndefined();
+    expect(parsed.GEMINI_MODEL).toBe("gemini-2.5-flash");
+    expect(parsed.AI_ENABLED).toBe(true);
+    expect(parsed.AI_REQUEST_TIMEOUT_MS).toBe(30000);
+    expect(parsed.AI_MAX_RETRIES).toBe(2);
+    expect(parsed.AI_MAX_OUTPUT_TOKENS).toBe(4096);
+  });
+
+  it("parses explicit AI configuration flags and rejects out-of-range values", () => {
+    const disabled = parseEnv({
+      ...validBase,
+      AI_ENABLED: "false",
+      AI_MAX_RETRIES: "3",
+      AI_REQUEST_TIMEOUT_MS: "15000",
+      AI_MAX_OUTPUT_TOKENS: "2048",
+    });
+    expect(disabled.AI_ENABLED).toBe(false);
+    expect(disabled.AI_MAX_RETRIES).toBe(3);
+    expect(disabled.AI_REQUEST_TIMEOUT_MS).toBe(15000);
+    expect(disabled.AI_MAX_OUTPUT_TOKENS).toBe(2048);
+
+    expect(() => parseEnv({ ...validBase, AI_MAX_RETRIES: "99" })).toThrow(/AI_MAX_RETRIES/);
+    expect(() => parseEnv({ ...validBase, AI_REQUEST_TIMEOUT_MS: "50" })).toThrow(
+      /AI_REQUEST_TIMEOUT_MS/,
+    );
   });
 
   it("rejects short JWT_SECRET or malformed ENCRYPTION_KEY", () => {

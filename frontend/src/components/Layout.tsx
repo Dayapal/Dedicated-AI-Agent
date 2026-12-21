@@ -59,7 +59,16 @@ const NAV_ITEMS: NavItem[] = [
 
 export function Layout({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { health, overview, loading, fetchStatus } = useSystemStore();
+  const {
+    health,
+    overview,
+    emergencyStopActive,
+    emergencyBusy,
+    loading,
+    fetchStatus,
+    triggerEmergencyStop,
+    resumeEmergencyStop,
+  } = useSystemStore();
 
   const isHealthy = health?.status === "ok" && health.database.status === "connected";
 
@@ -180,15 +189,52 @@ export function Layout({ children }: { children: ReactNode }) {
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh Status
             </button>
-            <span
-              title="Emergency Stop activates in Phase 8 alongside Browser & Agent Controls"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 opacity-75"
-            >
-              <ShieldAlert className="h-3.5 w-3.5" />
-              Emergency Stop (Phase 8)
-            </span>
+            {emergencyStopActive ? (
+              <button
+                type="button"
+                disabled={emergencyBusy}
+                onClick={() => void resumeEmergencyStop()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {emergencyBusy ? "Resuming..." : "Resume Operations"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={emergencyBusy}
+                onClick={() => void triggerEmergencyStop()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                <ShieldAlert className="h-3.5 w-3.5" />
+                {emergencyBusy ? "Stopping..." : "Emergency Stop"}
+              </button>
+            )}
           </div>
         </header>
+
+        {emergencyStopActive && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-300 bg-rose-600 px-4 py-2.5 text-xs font-medium text-white sm:px-6"
+          >
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span>
+                EMERGENCY STOP ACTIVE — All Playwright browser contexts closed and automated agent
+                actions halted.
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={emergencyBusy}
+              onClick={() => void resumeEmergencyStop()}
+              className="rounded bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+            >
+              Resume Operations
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 p-4 sm:p-6">{children}</main>
       </div>

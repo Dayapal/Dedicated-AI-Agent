@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { ResumeDto, ResumeStructuredData } from "@careerpilot/shared";
+import type { AiStatusDto, ResumeDto, ResumeStructuredData } from "@careerpilot/shared";
 import {
   AlertTriangle,
   Archive,
   CheckCircle2,
   FileText,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
 import { apiClient } from "../services/apiClient";
+import { AiProposalReviewPanel } from "../components/AiProposalReviewPanel";
 import { SkillsCategoryInputs } from "../components/SkillsCategoryInputs";
 import { formatCommaList, parseCommaList } from "../utils/commaList";
 
@@ -40,12 +42,18 @@ export function ResumeManagerPage() {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [parsingAi, setParsingAi] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatusDto | null>(null);
+  const [loadedProposalIntoEditor, setLoadedProposalIntoEditor] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const selectedResume = resumes.find((r) => r._id === selectedId) ?? null;
 
   const selectResume = useCallback((resume: ResumeDto | null) => {
+    setAiError(null);
+    setLoadedProposalIntoEditor(false);
     if (!resume) {
       setSelectedId(null);
       setDraftVersionLabel("");
@@ -62,8 +70,14 @@ export function ResumeManagerPage() {
       setLoading(true);
       setError(null);
       try {
-        const list = await apiClient.listResumes();
+        const [list, status] = await Promise.all([
+          apiClient.listResumes(),
+          apiClient.getAiStatus().catch(() => null),
+        ]);
         setResumes(list);
+        if (status) {
+          setAiStatus(status);
+        }
         const target =
           (preferredId ? list.find((r) => r._id === preferredId) : undefined) ??
           list.find((r) => r.isActiveApproved) ??
@@ -168,6 +182,81 @@ export function ResumeManagerPage() {
       await loadResumes();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to delete resume.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleParseWithAi = async () => {
+    if (!selectedResume) return;
+    setParsingAi(true);
+    setAiError(null);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await apiClient.parseResumeWithAi(selectedResume._id);
+      setResumes((prev) => prev.map((r) => (r._id === result.resume._id ? result.resume : r)));
+      selectResume(result.resume);
+      setNotice(
+        `AI proposal generated for "${result.resume.versionLabel}". Existing saved data and approval status were preserved until you review and accept.`,
+      );
+    } catch (err: unknown) {
+      setAiError(err instanceof Error ? err.message : "AI resume parsing failed.");
+    } finally {
+      setParsingAi(false);
+    }
+  };
+
+  const handleLoadProposalIntoEditor = () => {
+    if (!selectedResume?.aiProposal) return;
+    setDraftStructured(structuredClone(selectedResume.aiProposal.proposedStructuredData));
+    setLoadedProposalIntoEditor(true);
+    setViewTab("structured");
+    setNotice(
+      "Loaded AI proposal into the Structured Fields editor below. Edit any field, then click Accept Proposal or Save Edits.",
+    );
+  };
+
+  const handleAcceptProposal = async () => {
+    if (!selectedResume?.aiProposal) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const payloadStructured =
+        loadedProposalIntoEditor && draftStructured
+          ? draftStructured
+          : selectedResume.aiProposal.proposedStructuredData;
+      const updated = await apiClient.acceptResumeAiProposal(selectedResume._id, {
+        versionLabel: draftVersionLabel.trim() || selectedResume.versionLabel,
+        structuredData: payloadStructured,
+      });
+      setResumes((prev) => prev.map((r) => (r._id === updated._id ? updated : r)));
+      selectResume(updated);
+      setNotice(
+        `Applied AI proposal to "${updated.versionLabel}". Status is Pending Review — click Mark Approved or Set Active Approved when ready.`,
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to accept AI proposal.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRejectProposal = async () => {
+    if (!selectedResume?.aiProposal) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await apiClient.rejectResumeAiProposal(selectedResume._id);
+      setResumes((prev) => prev.map((r) => (r._id === updated._id ? updated : r)));
+      selectResume(updated);
+      setNotice(
+        `Rejected AI proposal for "${updated.versionLabel}". Existing resume data unchanged.`,
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to reject AI proposal.");
     } finally {
       setSaving(false);
     }
@@ -426,13 +515,89 @@ export function ResumeManagerPage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-100 bg-indigo-50/50 px-3 py-2 text-xs text-indigo-800">
-                <span className="flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Gemini AI structured enrichment activates in Phase 3. Current parsing is local and
-                  deterministic.
-                </span>
+              <div className="space-y-2 rounded-lg border border-indigo-100 bg-indigo-50/50 p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-indigo-600" />
+                    <span className="font-semibold text-slate-900">
+                      Gemini AI Structured Parsing
+                    </span>
+                    {aiStatus ? (
+                      aiStatus.ready ? (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+                          Enabled ({aiStatus.model})
+                        </span>
+                      ) : !aiStatus.aiEnabled ? (
+                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                          AI Disabled
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                          Not Configured (Missing API Key)
+                        </span>
+                      )
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                        Checking AI Status...
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={
+                      parsingAi ||
+                      saving ||
+                      !aiStatus?.ready ||
+                      selectedResume.extractedRawText.trim().length === 0
+                    }
+                    onClick={() => void handleParseWithAi()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Sparkles className={`h-3.5 w-3.5 ${parsingAi ? "animate-pulse" : ""}`} />
+                    {parsingAi ? "Parsing with AI..." : "Parse with AI"}
+                  </button>
+                </div>
+                <p className="text-slate-600">
+                  {aiStatus?.externalDisclosure ??
+                    "AI parsing sends only locally extracted resume text to Google Gemini via the backend. Local deterministic parsing remains available without an API key."}
+                </p>
+                {selectedResume.extractedRawText.trim().length === 0 && (
+                  <p className="text-amber-800">
+                    No selectable text is available in this PDF; AI text parsing is disabled.
+                  </p>
+                )}
+                {aiError && (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800"
+                  >
+                    <span>{aiError}</span>
+                    <button
+                      type="button"
+                      disabled={parsingAi}
+                      onClick={() => void handleParseWithAi()}
+                      className="inline-flex items-center gap-1 rounded border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Retry Parsing
+                    </button>
+                  </div>
+                )}
               </div>
+
+              {selectedResume.aiProposal && draftStructured && (
+                <AiProposalReviewPanel
+                  proposal={selectedResume.aiProposal}
+                  currentData={selectedResume.structuredData}
+                  parsing={parsingAi}
+                  saving={saving}
+                  onLoadIntoEditor={handleLoadProposalIntoEditor}
+                  onAcceptProposal={() => void handleAcceptProposal()}
+                  onRejectProposal={() => void handleRejectProposal()}
+                  onRetryParse={() => void handleParseWithAi()}
+                />
+              )}
 
               <div className="flex border-b border-slate-200 text-sm">
                 <button
@@ -521,6 +686,26 @@ export function ResumeManagerPage() {
                           />
                         </div>
                       ))}
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Professional Summary
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={draftStructured.personalDetails.summary ?? ""}
+                          onChange={(e) =>
+                            setDraftStructured({
+                              ...draftStructured,
+                              personalDetails: {
+                                ...draftStructured.personalDetails,
+                                summary: e.target.value,
+                              },
+                            })
+                          }
+                          placeholder="Brief summary supported by resume text"
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -771,6 +956,20 @@ export function ResumeManagerPage() {
                               </button>
                             </div>
                           </div>
+                          <input
+                            type="text"
+                            placeholder="Project Description"
+                            value={proj.description ?? ""}
+                            onChange={(e) => {
+                              const next = [...draftStructured.projectsAndAchievements];
+                              next[idx] = { ...proj, description: e.target.value };
+                              setDraftStructured({
+                                ...draftStructured,
+                                projectsAndAchievements: next,
+                              });
+                            }}
+                            className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                          />
                           <textarea
                             rows={2}
                             placeholder="Project highlights (one per line)"

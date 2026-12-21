@@ -35,8 +35,10 @@ export function DashboardPage() {
             CareerPilot AI — System Foundation
           </h1>
           <p className="text-sm text-slate-600">
-            Phase 2 active: Resume Intelligence, PDF Extraction, Resume Versioning, Candidate
-            Profile, and Job Preferences are live and backed by MongoDB.
+            Phase 12 active: WhatsApp click-to-chat drafts (official{" "}
+            <code className="text-xs">wa.me</code> links using verified numbers only), manual
+            sent-status tracking, and <code className="text-xs">WhatsApp Drafts</code> Sheets sync
+            are live.
           </p>
         </div>
         {lastCheckedAt && (
@@ -117,7 +119,7 @@ export function DashboardPage() {
           </h2>
         </div>
         <p className="mt-1 text-xs text-slate-500">
-          Future-phase integrations are intentionally not activated in Phase 1.
+          Phase 3 Gemini AI status and upcoming Phase 5 / Phase 14 integrations.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3.5 py-2.5">

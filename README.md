@@ -2,7 +2,7 @@
 
 **CareerPilot AI** is a dedicated, privacy-first personal AI job search and application assistant built with TypeScript, React, Express, MongoDB, Gemini (`@google/genai`), Playwright, and the official Google Workspace APIs (Google Sheets, Gmail, and OAuth 2.0).
 
-> **Current Status:** **Phase 2 (Resume Intelligence & Candidate Profile)** — PDF upload/validation (`%PDF-` magic bytes, 5 MB limit), local text extraction (`unpdf`), deterministic zero-fabrication resume parsing, versioned Resume Manager, and Candidate Profile & Job Preferences CRUD backed by MongoDB are active.
+> **Current Status:** **Phase 12 (WhatsApp Integration)** — Personalized WhatsApp click-to-chat drafts using official `https://wa.me/<digits>?text=<encoded>` links from verified/user-supplied numbers only, manual sent-status tracking (`Not Sent` default), `WhatsApp Drafts` (`A`–`N`) + `All Jobs!AR` + `HR Contacts!N` Google Sheets sync, and the `WhatsApp Drafts` React view are active.
 
 ---
 
@@ -96,6 +96,7 @@ Start with [AGENTS.md](./AGENTS.md) and explore the full specification suite:
 
 - **Product & Architecture:** [PRD](./docs/PRD.md) · [Architecture](./docs/ARCHITECTURE.md) · [Development Plan](./docs/DEVELOPMENT_PLAN.md)
 - **Data & APIs:** [Database Design](./docs/DATABASE_DESIGN.md) · [API Design](./docs/API_DESIGN.md) · [Agent Workflow](./docs/AGENT_WORKFLOW.md)
+- **AI & Gemini:** [AI Integration](./docs/AI_INTEGRATION.md) · [Gemini Setup](./docs/GEMINI_SETUP.md) · [Prompt Engineering](./docs/PROMPT_ENGINEERING.md) · [AI Tool Registry](./docs/AI_TOOL_REGISTRY.md)
 - **Google Workspace:** [Google Sheets Schema](./docs/GOOGLE_SHEETS_SCHEMA.md) · [Google Sheets Sync](./docs/GOOGLE_SHEETS_SYNC.md) · [Google OAuth Setup](./docs/GOOGLE_OAUTH_SETUP.md)
 - **Compliance & Security:** [Portal Policies](./docs/PORTAL_POLICIES.md) · [Browser Permissions](./docs/BROWSER_PERMISSIONS.md) · [Security](./docs/SECURITY.md)
 - **Quality & Ops:** [Testing Strategy](./docs/TESTING_STRATEGY.md) · [Deployment](./docs/DEPLOYMENT.md)

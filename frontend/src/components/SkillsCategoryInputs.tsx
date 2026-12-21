@@ -6,11 +6,18 @@ const SKILL_CATEGORIES: Array<{
   label: string;
   placeholder: string;
 }> = [
-  { key: "frontend", label: "Frontend", placeholder: "React, TypeScript, Tailwind CSS" },
+  {
+    key: "languages",
+    label: "Programming Languages",
+    placeholder: "TypeScript, JavaScript, Python",
+  },
+  { key: "frontend", label: "Frontend", placeholder: "React, Next.js, Tailwind CSS" },
   { key: "backend", label: "Backend", placeholder: "Node.js, Express, Zod" },
   { key: "database", label: "Database", placeholder: "MongoDB, PostgreSQL, Redis" },
+  { key: "tools", label: "Development Tools", placeholder: "Git, Vite, Vitest, Playwright" },
+  { key: "security", label: "Security", placeholder: "OAuth 2.0, JWT, Zod, Helmet" },
   { key: "deployment", label: "Deployment & DevOps", placeholder: "Docker, AWS, GitHub Actions" },
-  { key: "other", label: "Other & Testing", placeholder: "Vitest, Playwright, REST" },
+  { key: "other", label: "Other", placeholder: "REST, Agile, Microservices" },
 ];
 
 interface SkillsCategoryInputsProps {
@@ -32,7 +39,7 @@ export function SkillsCategoryInputs({ skills, onChange, idPrefix }: SkillsCateg
             <input
               id={inputId}
               type="text"
-              value={formatCommaList(skills[key])}
+              value={formatCommaList(skills[key] ?? [])}
               onChange={(e) =>
                 onChange({
                   ...skills,

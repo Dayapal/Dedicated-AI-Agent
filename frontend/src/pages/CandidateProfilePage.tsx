@@ -10,7 +10,6 @@ import { Save, ShieldCheck, Sliders, UserCheck } from "lucide-react";
 import { apiClient } from "../services/apiClient";
 import { SkillsCategoryInputs } from "../components/SkillsCategoryInputs";
 import { formatCommaList, parseCommaList } from "../utils/commaList";
-
 const DEFAULT_PROFILE: CandidateProfileInput = {
   fullName: "",
   email: "",
@@ -85,7 +84,6 @@ export function CandidateProfilePage() {
     prefs.matchingWeights.location +
     prefs.matchingWeights.role +
     prefs.matchingWeights.salary;
-
   const handleSaveProfile = async (event: FormEvent) => {
     event.preventDefault();
     setSavingProfile(true);
@@ -140,7 +138,6 @@ export function CandidateProfilePage() {
         : [...prefs.employmentTypes, empType],
     });
   };
-
   if (loading) {
     return (
       <div className="mx-auto max-w-5xl rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
@@ -160,7 +157,6 @@ export function CandidateProfilePage() {
           application preparation agents.
         </p>
       </div>
-
       {error && (
         <div
           role="alert"
@@ -659,8 +655,8 @@ export function CandidateProfilePage() {
             Automated submission is currently{" "}
             <strong>{prefs.permissions.submitApplication ? "Enabled" : "Disabled"}</strong> and
             automated browser form-fill is{" "}
-            <strong>{prefs.permissions.fillForm ? "Enabled" : "Disabled"}</strong>. Full permission
-            toggles activate in Phase 8.
+            <strong>{prefs.permissions.fillForm ? "Enabled" : "Disabled"}</strong>. Manage backend
+            capability toggles on the Agent Permissions page.
           </p>
         </div>
 
