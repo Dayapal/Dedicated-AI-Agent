@@ -1415,6 +1415,203 @@ export const auditLogDtoSchema = z.object({
 });
 export type AuditLogDto = z.infer<typeof auditLogDtoSchema>;
 
+// Phase 14 — Scheduling, Interviews & Follow-ups
+export const interviewModeSchema = z.enum(["Video", "Phone", "Onsite"]);
+export type InterviewMode = z.infer<typeof interviewModeSchema>;
+
+export const interviewStatusSchema = z.enum(["Scheduled", "Completed", "Rescheduled", "Cancelled"]);
+export type InterviewStatus = z.infer<typeof interviewStatusSchema>;
+
+export const createInterviewInputSchema = z.object({
+  applicationId: z.string().trim().min(1, "Application is required"),
+  interviewDate: z.string().trim().min(1, "Interview date is required").max(40),
+  interviewTime: z.string().trim().max(40).default("10:00"),
+  timeZone: z.string().trim().max(60).default("IST"),
+  interviewMode: interviewModeSchema.default("Video"),
+  interviewRound: z.string().trim().min(1).max(120).default("Technical Round 1"),
+  locationOrAddress: z.string().trim().max(300).default(""),
+  meetingLink: optionalUrlString,
+  recruiterName: z.string().trim().max(120).optional(),
+  notes: z.string().max(4000).default(""),
+  generatePrepTopics: z.boolean().default(true),
+});
+export type CreateInterviewInput = z.infer<typeof createInterviewInputSchema>;
+
+export const updateInterviewInputSchema = z.object({
+  interviewDate: z.string().trim().max(40).optional(),
+  interviewTime: z.string().trim().max(40).optional(),
+  timeZone: z.string().trim().max(60).optional(),
+  interviewMode: interviewModeSchema.optional(),
+  interviewRound: z.string().trim().min(1).max(120).optional(),
+  locationOrAddress: z.string().trim().max(300).optional(),
+  meetingLink: optionalUrlString,
+  interviewStatus: interviewStatusSchema.optional(),
+  preparationTopics: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
+  feedback: z.string().max(4000).optional(),
+  nextRound: z.string().max(300).optional(),
+  finalResult: z.string().max(200).optional(),
+  notes: z.string().max(4000).optional(),
+});
+export type UpdateInterviewInput = z.infer<typeof updateInterviewInputSchema>;
+
+export const interviewDtoSchema = z.object({
+  _id: z.string(),
+  internalInterviewId: z.string(),
+  applicationId: z.string(),
+  internalApplicationId: z.string(),
+  jobId: z.string(),
+  internalJobId: z.string(),
+  companyName: z.string(),
+  jobTitle: z.string(),
+  recruiterContactId: z.string().nullable(),
+  recruiterName: z.string(),
+  interviewDate: z.string(),
+  interviewTime: z.string(),
+  timeZone: z.string(),
+  interviewMode: interviewModeSchema,
+  interviewRound: z.string(),
+  locationOrAddress: z.string(),
+  meetingLink: z.string().nullable(),
+  interviewStatus: interviewStatusSchema,
+  preparationTopics: z.array(z.string()),
+  feedback: z.string(),
+  nextRound: z.string(),
+  finalResult: z.string(),
+  notes: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type InterviewDto = z.infer<typeof interviewDtoSchema>;
+
+export const followUpMethodSchema = z.enum(["Email", "WhatsApp", "Portal"]);
+export type FollowUpMethod = z.infer<typeof followUpMethodSchema>;
+
+export const followUpStatusSchema = z.enum([
+  "Scheduled",
+  "Due",
+  "Draft Ready",
+  "Completed",
+  "Stopped",
+]);
+export type FollowUpStatus = z.infer<typeof followUpStatusSchema>;
+
+export const createFollowUpInputSchema = z.object({
+  applicationId: z.string().trim().min(1, "Application is required"),
+  nextFollowUpDate: z.string().trim().min(1, "Next follow-up date is required").max(40),
+  followUpMethod: followUpMethodSchema.default("Email"),
+  notes: z.string().max(4000).default(""),
+});
+export type CreateFollowUpInput = z.infer<typeof createFollowUpInputSchema>;
+
+export const updateFollowUpInputSchema = z.object({
+  nextFollowUpDate: z.string().trim().max(40).optional(),
+  followUpMethod: followUpMethodSchema.optional(),
+  followUpStatus: followUpStatusSchema.optional(),
+  followUpDraft: z.string().max(6000).optional(),
+  recruiterResponse: z.string().max(2000).optional(),
+  notes: z.string().max(4000).optional(),
+});
+export type UpdateFollowUpInput = z.infer<typeof updateFollowUpInputSchema>;
+
+export const generateFollowUpDraftInputSchema = z.object({
+  customAngle: z.string().trim().max(400).optional(),
+  notes: z.string().max(4000).optional(),
+});
+export type GenerateFollowUpDraftInput = z.infer<typeof generateFollowUpDraftInputSchema>;
+
+export const followUpDtoSchema = z.object({
+  _id: z.string(),
+  internalFollowUpId: z.string(),
+  applicationId: z.string(),
+  internalApplicationId: z.string(),
+  jobId: z.string(),
+  internalJobId: z.string(),
+  companyName: z.string(),
+  jobTitle: z.string(),
+  recruiterContactId: z.string().nullable(),
+  recruiterName: z.string(),
+  applicationDate: z.string(),
+  lastContactDate: z.string(),
+  nextFollowUpDate: z.string(),
+  followUpMethod: followUpMethodSchema,
+  followUpDraft: z.string(),
+  followUpStatus: followUpStatusSchema,
+  stopReason: z.string(),
+  recruiterResponse: z.string(),
+  notes: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type FollowUpDto = z.infer<typeof followUpDtoSchema>;
+
+export const scheduleTaskKeySchema = z.enum([
+  "daily_discovery",
+  "sheets_sync",
+  "follow_up_reminders",
+  "daily_summary",
+]);
+export type ScheduleTaskKey = z.infer<typeof scheduleTaskKeySchema>;
+
+export const scheduledJobDtoSchema = z.object({
+  _id: z.string(),
+  taskKey: scheduleTaskKeySchema,
+  label: z.string(),
+  cronExpression: z.string(),
+  enabled: z.boolean(),
+  paused: z.boolean(),
+  maxJobsPerRun: z.number().int().min(1).max(200),
+  maxAttempts: z.number().int().min(1).max(10),
+  greenhouseBoards: z.array(z.string()),
+  leverSites: z.array(z.string()),
+  lastRunAt: z.string().nullable(),
+  nextRunAt: z.string().nullable(),
+  lastStatus: z.enum(["Idle", "Running", "Succeeded", "Failed", "Paused", "Skipped"]),
+  lastError: z.string(),
+  lastSummary: z.string(),
+  attemptCount: z.number().int().min(0),
+});
+export type ScheduledJobDto = z.infer<typeof scheduledJobDtoSchema>;
+
+export const updateScheduleItemInputSchema = z.object({
+  taskKey: scheduleTaskKeySchema,
+  cronExpression: z.string().trim().min(5).max(80).optional(),
+  enabled: z.boolean().optional(),
+  paused: z.boolean().optional(),
+  maxJobsPerRun: z.number().int().min(1).max(200).optional(),
+  maxAttempts: z.number().int().min(1).max(10).optional(),
+  greenhouseBoards: z.array(z.string().trim().min(1).max(80)).max(10).optional(),
+  leverSites: z.array(z.string().trim().min(1).max(80)).max(10).optional(),
+});
+
+export const updateSchedulesInputSchema = z.object({
+  schedules: z.array(updateScheduleItemInputSchema).min(1).max(10),
+});
+export type UpdateSchedulesInput = z.infer<typeof updateSchedulesInputSchema>;
+
+export const dailySummaryDtoSchema = z.object({
+  generatedAt: z.string(),
+  totalJobs: z.number().int().min(0),
+  newJobsLast24h: z.number().int().min(0),
+  applicationsReadyForReview: z.number().int().min(0),
+  applicationsSubmitted: z.number().int().min(0),
+  interviewsScheduled: z.number().int().min(0),
+  followUpsDue: z.number().int().min(0),
+  followUpsStopped: z.number().int().min(0),
+  sheetsConflicts: z.number().int().min(0),
+});
+export type DailySummaryDto = z.infer<typeof dailySummaryDtoSchema>;
+
+export const schedulerOverviewDtoSchema = z.object({
+  redisStatus: z.enum(["connected", "disconnected", "not_configured"]),
+  workerOnline: z.boolean(),
+  activeEngine: z.enum(["bullmq", "node-cron", "offline-fallback"]),
+  lastHealthCheckAt: z.string(),
+  workerError: z.string().nullable(),
+  schedules: z.array(scheduledJobDtoSchema),
+  dailySummary: dailySummaryDtoSchema,
+});
+export type SchedulerOverviewDto = z.infer<typeof schedulerOverviewDtoSchema>;
+
 export const updateResumeSchema = z.object({
   versionLabel: z.string().trim().min(1).max(80).optional(),
   structuredData: resumeStructuredDataSchema.optional(),
@@ -1623,7 +1820,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Interview Tracker",
     path: "/interviews",
     targetPhase: 14,
-    status: "planned",
+    status: "active",
     summary: "Interview schedule, round tracking, and AI-generated prep topics.",
   },
   {
@@ -1631,7 +1828,7 @@ export const DASHBOARD_MODULES: ModuleReadiness[] = [
     title: "Follow-up Tracker",
     path: "/follow-ups",
     targetPhase: 14,
-    status: "planned",
+    status: "active",
     summary: "Due follow-up reminders with auto-stop on rejected/withdrawn roles.",
   },
   {

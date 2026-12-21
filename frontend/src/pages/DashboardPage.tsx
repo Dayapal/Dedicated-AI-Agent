@@ -35,10 +35,9 @@ export function DashboardPage() {
             CareerPilot AI — System Foundation
           </h1>
           <p className="text-sm text-slate-600">
-            Phase 13 active: Deterministic 14-agent Orchestrator state machine, persistent{" "}
-            <code className="text-xs">agentRuns</code>, explicit human approval gates, sanitized
-            audit logs, and <code className="text-xs">Agent Activity Logs</code> Sheets sync are
-            live.
+            Phase 14 active: Persistent BullMQ/<code className="text-xs">node-cron</code> schedules
+            with worker-offline health detection, interview prep tracking, auto-stopped follow-ups,
+            and controlled 2-way Google Sheets sync are live.
           </p>
         </div>
         {lastCheckedAt && (

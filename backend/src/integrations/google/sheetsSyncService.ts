@@ -8,6 +8,7 @@ import {
   type SheetsSyncResultDto,
 } from "@careerpilot/shared";
 import type { Types } from "mongoose";
+import { enforceAutoStopForTerminalApplications } from "../../agents/followup/interviewFollowUpAgent.js";
 import { ApplicationModel, type ApplicationDocument } from "../../models/Application.js";
 import { AgentRunModel } from "../../models/AgentRun.js";
 import { recordAuditLog } from "../../models/AuditLog.js";
@@ -16,7 +17,9 @@ import {
   type CommunicationDraftDocument,
 } from "../../models/CommunicationDraft.js";
 import { CompanyModel, type CompanyDocument } from "../../models/Company.js";
+import { FollowUpModel, type FollowUpDocument } from "../../models/FollowUp.js";
 import { IntegrationModel } from "../../models/Integration.js";
+import { InterviewModel, type InterviewDocument } from "../../models/Interview.js";
 import { JobModel, type JobDocument } from "../../models/Job.js";
 import { JobMatchModel, type JobMatchDocument } from "../../models/JobMatch.js";
 import { ResumeModel } from "../../models/Resume.js";
@@ -31,6 +34,8 @@ import {
   syncAppliedJobsTab,
   syncCompaniesAndContactsTabs,
   syncEmailDraftsTab,
+  syncFollowUpTrackerTab,
+  syncInterviewTrackerTab,
   syncWhatsappDraftsTab,
 } from "./sheetsEntitySync.js";
 import { AppError } from "../../utils/AppError.js";
@@ -180,6 +185,8 @@ export function mapJobToAllJobsCells(
   linkedApplication?: ApplicationDocument | null,
   linkedEmailDraft?: CommunicationDraftDocument | null,
   linkedWhatsappDraft?: CommunicationDraftDocument | null,
+  linkedFollowUp?: FollowUpDocument | null,
+  linkedInterview?: InterviewDocument | null,
 ): {
   rawRow: string[];
   hyperlinkCells: Array<{ col: string; value: string }>;
@@ -253,8 +260,8 @@ export function mapJobToAllJobsCells(
           : linkedWhatsappDraft.draftStatus
         : "Not Created",
     ), // AR WhatsApp Status
-    "", // AS Follow-up Date (Phase 14)
-    "Not Scheduled", // AT Interview Status (Phase 14)
+    sanitizeSheetCell(linkedFollowUp?.nextFollowUpDate ?? ""), // AS Follow-up Date
+    sanitizeSheetCell(linkedInterview?.interviewStatus ?? "Not Scheduled"), // AT Interview Status
     sanitizeSheetCell(job.jobAvailability), // AU (46)
     formatDateTimeYmdHm(job.lastVerifiedAt), // AV (47)
     formatDateTimeYmdHm(job.updatedAt), // AW (48)
@@ -495,6 +502,8 @@ export async function synchronizeJobsWithSheets(
       applications,
       emailDrafts,
       whatsappDrafts,
+      interviews,
+      followUps,
       agentRuns,
       existingSyncRecords,
     ] = await Promise.all([
@@ -508,6 +517,8 @@ export async function synchronizeJobsWithSheets(
       ApplicationModel.find({ userId }).sort({ createdAt: 1 }),
       CommunicationDraftModel.find({ userId, channel: "gmail" }).sort({ createdAt: 1 }),
       CommunicationDraftModel.find({ userId, channel: "whatsapp" }).sort({ createdAt: 1 }),
+      InterviewModel.find({ userId }).sort({ createdAt: 1 }),
+      FollowUpModel.find({ userId }).sort({ createdAt: 1 }),
       AgentRunModel.find({ userId }).sort({ startTime: 1 }).limit(100),
       SpreadsheetSyncRecordModel.find({
         userId,
@@ -553,6 +564,18 @@ export async function synchronizeJobsWithSheets(
     for (const draft of whatsappDrafts) {
       whatsappDraftByJobId.set(String(draft.jobId), draft);
     }
+    const interviewByJobId = new Map<string, InterviewDocument>();
+    const interviewByAppId = new Map<string, InterviewDocument>();
+    for (const iv of interviews) {
+      interviewByJobId.set(String(iv.jobId), iv);
+      interviewByAppId.set(String(iv.applicationId), iv);
+    }
+    const followUpByJobId = new Map<string, FollowUpDocument>();
+    const followUpByAppId = new Map<string, FollowUpDocument>();
+    for (const fu of followUps) {
+      followUpByJobId.set(String(fu.jobId), fu);
+      followUpByAppId.set(String(fu.applicationId), fu);
+    }
 
     const recordByInternalId = new Map(
       existingSyncRecords.map((rec) => [rec.entityInternalId, rec]),
@@ -586,6 +609,8 @@ export async function synchronizeJobsWithSheets(
       const linkedApplication = appByJobId.get(String(job._id)) ?? null;
       const linkedEmailDraft = emailDraftByJobId.get(String(job._id)) ?? null;
       const linkedWhatsappDraft = whatsappDraftByJobId.get(String(job._id)) ?? null;
+      const linkedFollowUp = followUpByJobId.get(String(job._id)) ?? null;
+      const linkedInterview = interviewByJobId.get(String(job._id)) ?? null;
 
       // Step 1: Controlled 2-way pull / conflict detection for existing rows
       if (sheetEntry && syncRecord) {
@@ -615,6 +640,8 @@ export async function synchronizeJobsWithSheets(
           linkedApplication,
           linkedEmailDraft,
           linkedWhatsappDraft,
+          linkedFollowUp,
+          linkedInterview,
         );
         const mongoChanged = mappedNow.hash !== syncRecord.lastPushedHash;
 
@@ -634,6 +661,9 @@ export async function synchronizeJobsWithSheets(
           if (validStatus.success) job.applicationStatus = validStatus.data;
           job.notes = sheetEditable.notes;
           await job.save();
+          if (job.applicationStatus === "Rejected" || job.applicationStatus === "Withdrawn") {
+            await enforceAutoStopForTerminalApplications(userId);
+          }
           pulledUpdates += 1;
 
           await recordAuditLog({
@@ -660,6 +690,8 @@ export async function synchronizeJobsWithSheets(
         linkedApplication,
         linkedEmailDraft,
         linkedWhatsappDraft,
+        linkedFollowUp,
+        linkedInterview,
       );
 
       if (!sheetEntry) {
@@ -793,6 +825,8 @@ export async function synchronizeJobsWithSheets(
       matchByJobId,
       contactById,
       contactByJobId,
+      followUpByAppId,
+      interviewByAppId,
     });
     pushedCreated += appliedSyncCounts.created;
     pushedUpdated += appliedSyncCounts.updated;
@@ -823,6 +857,28 @@ export async function synchronizeJobsWithSheets(
     });
     pushedCreated += agentLogsSyncCounts.created;
     pushedUpdated += agentLogsSyncCounts.updated;
+
+    const interviewSyncCounts = await syncInterviewTrackerTab({
+      adapter,
+      userId,
+      spreadsheetId,
+      interviews,
+    });
+    pushedCreated += interviewSyncCounts.created;
+    pushedUpdated += interviewSyncCounts.updated;
+    pulledUpdates += interviewSyncCounts.pulled;
+    conflictsDetected += interviewSyncCounts.conflicts;
+
+    const followUpSyncCounts = await syncFollowUpTrackerTab({
+      adapter,
+      userId,
+      spreadsheetId,
+      followUps,
+    });
+    pushedCreated += followUpSyncCounts.created;
+    pushedUpdated += followUpSyncCounts.updated;
+    pulledUpdates += followUpSyncCounts.pulled;
+    conflictsDetected += followUpSyncCounts.conflicts;
 
     const syncedAt = new Date();
     syncJob.status = "Completed";
@@ -941,18 +997,46 @@ export async function listSheetsConflicts(userId: Types.ObjectId): Promise<Sheet
 
   const results: SheetSyncConflictDto[] = [];
   for (const rec of conflicts) {
-    const job = await JobModel.findOne({ userId, internalJobId: rec.entityInternalId }).lean();
+    let mongoValues: Record<string, string> = {};
+    if (rec.entityType === "interview") {
+      const iv = await InterviewModel.findOne({
+        userId,
+        internalInterviewId: rec.entityInternalId,
+      }).lean();
+      mongoValues = {
+        interviewDate: iv?.interviewDate ?? "",
+        interviewTime: iv?.interviewTime ?? "",
+        feedback: iv?.feedback ?? "",
+        nextRound: iv?.nextRound ?? "",
+        finalResult: iv?.finalResult ?? "",
+        notes: iv?.notes ?? "",
+      };
+    } else if (rec.entityType === "followUp") {
+      const fu = await FollowUpModel.findOne({
+        userId,
+        internalFollowUpId: rec.entityInternalId,
+      }).lean();
+      mongoValues = {
+        nextFollowUpDate: fu?.nextFollowUpDate ?? "",
+        recruiterResponse: fu?.recruiterResponse ?? "",
+        notes: fu?.notes ?? "",
+      };
+    } else {
+      const job = await JobModel.findOne({ userId, internalJobId: rec.entityInternalId }).lean();
+      mongoValues = {
+        priority: job?.priority ?? "",
+        applicationStatus: job?.applicationStatus ?? "",
+        notes: job?.notes ?? "",
+      };
+    }
+
     results.push({
       _id: String(rec._id),
       spreadsheetId: rec.spreadsheetId,
       worksheetName: rec.worksheetName,
       entityType: rec.entityType,
       entityInternalId: rec.entityInternalId,
-      mongoValues: {
-        priority: job?.priority ?? "",
-        applicationStatus: job?.applicationStatus ?? "",
-        notes: job?.notes ?? "",
-      },
+      mongoValues,
       sheetValues: rec.pendingConflictValues ?? {},
       detectedAt: rec.updatedAt.toISOString(),
     });
@@ -974,29 +1058,79 @@ export async function resolveSheetsConflict(
     throw new AppError(404, "SYNC_CONFLICT_NOT_FOUND", "Sync conflict record not found.");
   }
 
-  const job = await JobModel.findOne({ userId, internalJobId: record.entityInternalId });
-  if (!job) {
-    throw new AppError(404, "JOB_NOT_FOUND", "Associated job record not found.");
-  }
+  if (record.entityType === "interview") {
+    const iv = await InterviewModel.findOne({
+      userId,
+      internalInterviewId: record.entityInternalId,
+    });
+    if (!iv) throw new AppError(404, "INTERVIEW_NOT_FOUND", "Associated interview not found.");
+    if (resolution === "accept_sheet" && record.pendingConflictValues) {
+      const sv = record.pendingConflictValues;
+      if (typeof sv.interviewDate === "string" && sv.interviewDate)
+        iv.interviewDate = sv.interviewDate;
+      if (typeof sv.interviewTime === "string") iv.interviewTime = sv.interviewTime;
+      if (typeof sv.feedback === "string") iv.feedback = sv.feedback;
+      if (typeof sv.nextRound === "string") iv.nextRound = sv.nextRound;
+      if (typeof sv.finalResult === "string") iv.finalResult = sv.finalResult;
+      if (typeof sv.notes === "string") iv.notes = sv.notes;
+      await iv.save();
+    }
+    record.lastPulledEditableValues = {
+      interviewDate: iv.interviewDate,
+      interviewTime: iv.interviewTime ?? "",
+      feedback: iv.feedback ?? "",
+      nextRound: iv.nextRound ?? "",
+      finalResult: iv.finalResult ?? "",
+      notes: iv.notes ?? "",
+    };
+  } else if (record.entityType === "followUp") {
+    const fu = await FollowUpModel.findOne({
+      userId,
+      internalFollowUpId: record.entityInternalId,
+    });
+    if (!fu) throw new AppError(404, "FOLLOWUP_NOT_FOUND", "Associated follow-up not found.");
+    if (resolution === "accept_sheet" && record.pendingConflictValues) {
+      const sv = record.pendingConflictValues;
+      if (typeof sv.nextFollowUpDate === "string" && sv.nextFollowUpDate)
+        fu.nextFollowUpDate = sv.nextFollowUpDate;
+      if (typeof sv.recruiterResponse === "string") fu.recruiterResponse = sv.recruiterResponse;
+      if (typeof sv.notes === "string") fu.notes = sv.notes;
+      await fu.save();
+    }
+    record.lastPulledEditableValues = {
+      nextFollowUpDate: fu.nextFollowUpDate,
+      recruiterResponse: fu.recruiterResponse || "No Response",
+      notes: fu.notes ?? "",
+    };
+  } else {
+    const job = await JobModel.findOne({ userId, internalJobId: record.entityInternalId });
+    if (!job) {
+      throw new AppError(404, "JOB_NOT_FOUND", "Associated job record not found.");
+    }
 
-  if (resolution === "accept_sheet" && record.pendingConflictValues) {
-    const sheetVals = record.pendingConflictValues;
-    const validPriority = jobPrioritySchema.safeParse(sheetVals.priority);
-    const validStatus = jobApplicationStatusSchema.safeParse(sheetVals.applicationStatus);
-    if (validPriority.success) job.priority = validPriority.data;
-    if (validStatus.success) job.applicationStatus = validStatus.data;
-    if (typeof sheetVals.notes === "string") job.notes = sheetVals.notes;
-    await job.save();
+    if (resolution === "accept_sheet" && record.pendingConflictValues) {
+      const sheetVals = record.pendingConflictValues;
+      const validPriority = jobPrioritySchema.safeParse(sheetVals.priority);
+      const validStatus = jobApplicationStatusSchema.safeParse(sheetVals.applicationStatus);
+      if (validPriority.success) job.priority = validPriority.data;
+      if (validStatus.success) job.applicationStatus = validStatus.data;
+      if (typeof sheetVals.notes === "string") job.notes = sheetVals.notes;
+      await job.save();
+      if (job.applicationStatus === "Rejected" || job.applicationStatus === "Withdrawn") {
+        await enforceAutoStopForTerminalApplications(userId);
+      }
+    }
+
+    record.lastPulledEditableValues = {
+      priority: job.priority,
+      applicationStatus: job.applicationStatus,
+      notes: job.notes ?? "",
+    };
   }
 
   record.syncStatus = "Pending";
   record.pendingConflictValues = null;
   record.lastPushedHash = "";
-  record.lastPulledEditableValues = {
-    priority: job.priority,
-    applicationStatus: job.applicationStatus,
-    notes: job.notes ?? "",
-  };
   await record.save();
 
   await recordAuditLog({

@@ -3,8 +3,11 @@ import type { sheets_v4 } from "googleapis";
 import type { Types } from "mongoose";
 import type { ApplicationDocument } from "../../models/Application.js";
 import type { AgentRunDocument } from "../../models/AgentRun.js";
+import { recordAuditLog } from "../../models/AuditLog.js";
 import type { CommunicationDraftDocument } from "../../models/CommunicationDraft.js";
 import type { CompanyDocument } from "../../models/Company.js";
+import type { FollowUpDocument } from "../../models/FollowUp.js";
+import type { InterviewDocument } from "../../models/Interview.js";
 import type { JobDocument } from "../../models/Job.js";
 import type { JobMatchDocument } from "../../models/JobMatch.js";
 import type { RecruiterContactDocument } from "../../models/RecruiterContact.js";
@@ -116,6 +119,8 @@ export function mapApplicationToAppliedJobsCells(
   linkedJob?: JobDocument | null,
   linkedMatch?: JobMatchDocument | null,
   linkedContact?: RecruiterContactDocument | null,
+  linkedFollowUp?: FollowUpDocument | null,
+  linkedInterview?: InterviewDocument | null,
 ): {
   rawRow: string[];
   hyperlinkCells: Array<{ col: string; value: string }>;
@@ -145,9 +150,9 @@ export function mapApplicationToAppliedJobsCells(
     sanitizeSheetCell(app.applicationStatus), // N (13) Application Status
     sanitizeSheetCell(linkedContact?.officialRecruitmentEmail ?? "Not Available"), // O (14) Recruiter Email
     sanitizeSheetCell(linkedContact?.publicRecruitmentPhone ?? ""), // P (15) Recruiter Phone Number
-    "", // Q (16) Follow-up Date (Phase 14)
+    sanitizeSheetCell(linkedFollowUp?.nextFollowUpDate ?? ""), // Q (16) Follow-up Date
     sanitizeSheetCell(app.recruiterResponse || "No Response"), // R (17) Recruiter Response
-    "Not Scheduled", // S (18) Interview Status (Phase 14)
+    sanitizeSheetCell(linkedInterview?.interviewStatus ?? "Not Scheduled"), // S (18) Interview Status
     sanitizeSheetCell(app.finalOutcome || "Pending"), // T (19) Final Outcome
     sanitizeSheetCell(app.notes ?? ""), // U (20) Notes
   ];
@@ -249,6 +254,64 @@ export function mapAgentRunToActivityLogsCells(run: AgentRunDocument): {
   return { rawRow, hash };
 }
 
+export function mapInterviewToSheetsCells(interview: InterviewDocument): {
+  rawRow: string[];
+  hyperlinkCells: Array<{ col: string; value: string }>;
+  hash: string;
+} {
+  const rawRow: string[] = [
+    sanitizeSheetCell(interview.internalInterviewId), // A (0) Interview ID
+    sanitizeSheetCell(interview.internalApplicationId), // B (1) Application ID
+    sanitizeSheetCell(interview.companyName), // C (2) Company Name
+    sanitizeSheetCell(interview.jobTitle), // D (3) Job Title
+    sanitizeSheetCell(interview.interviewDate), // E (4) Interview Date
+    sanitizeSheetCell(interview.interviewTime), // F (5) Interview Time
+    sanitizeSheetCell(interview.timeZone), // G (6) Interview Time Zone
+    sanitizeSheetCell(interview.interviewMode), // H (7) Interview Mode
+    sanitizeSheetCell(interview.interviewRound), // I (8) Interview Round
+    sanitizeSheetCell(interview.locationOrAddress || "Not Disclosed"), // J (9) Interview Location
+    sanitizeSheetCell(interview.meetingLink ?? "Not Available"), // K (10) Meeting Link
+    sanitizeSheetCell(interview.recruiterName || "Hiring Team"), // L (11) Recruiter Name
+    sanitizeSheetCell(interview.interviewStatus), // M (12) Interview Status
+    sanitizeSheetTextPreview((interview.preparationTopics ?? []).join(" | "), 1500), // N (13) Preparation Topics
+    sanitizeSheetTextPreview(interview.feedback ?? "", 1000), // O (14) Feedback
+    sanitizeSheetCell(interview.nextRound ?? ""), // P (15) Next Round
+    sanitizeSheetCell(interview.finalResult ?? "Pending"), // Q (16) Final Result
+    sanitizeSheetCell(interview.notes ?? ""), // R (17) Notes
+  ];
+
+  const hyperlinkCells: Array<{ col: string; value: string }> = [
+    { col: "K", value: buildSafeHyperlinkFormula(interview.meetingLink, "Meeting Link") },
+  ];
+
+  const hash = crypto.createHash("sha256").update(JSON.stringify(rawRow)).digest("hex");
+  return { rawRow, hyperlinkCells, hash };
+}
+
+export function mapFollowUpToSheetsCells(followUp: FollowUpDocument): {
+  rawRow: string[];
+  hash: string;
+} {
+  const rawRow: string[] = [
+    sanitizeSheetCell(followUp.internalFollowUpId), // A (0) Follow-up ID
+    sanitizeSheetCell(followUp.internalApplicationId), // B (1) Application ID
+    sanitizeSheetCell(followUp.companyName), // C (2) Company Name
+    sanitizeSheetCell(followUp.jobTitle), // D (3) Job Title
+    sanitizeSheetCell(followUp.recruiterName || "Hiring Team"), // E (4) Recruiter Name
+    sanitizeSheetCell(followUp.applicationDate), // F (5) Application Date
+    sanitizeSheetCell(followUp.lastContactDate), // G (6) Last Contact Date
+    sanitizeSheetCell(followUp.nextFollowUpDate), // H (7) Next Follow-up Date
+    sanitizeSheetCell(followUp.followUpMethod), // I (8) Follow-up Method
+    sanitizeSheetTextPreview(followUp.followUpDraft ?? "", 1500), // J (9) Follow-up Draft
+    sanitizeSheetCell(followUp.followUpStatus), // K (10) Follow-up Status
+    sanitizeSheetCell(followUp.recruiterResponse || "No Response"), // L (11) Recruiter Response
+    sanitizeSheetCell(followUp.notes ?? ""), // M (12) Notes
+  ];
+
+  const hash = crypto.createHash("sha256").update(JSON.stringify(rawRow)).digest("hex");
+  return { rawRow, hash };
+}
+
 async function syncMappedTabRows(options: {
   adapter: SheetsClientAdapter;
   userId: Types.ObjectId;
@@ -259,8 +322,18 @@ async function syncMappedTabRows(options: {
     | "Applied Jobs"
     | "Email Drafts"
     | "WhatsApp Drafts"
+    | "Interview Tracker"
+    | "Follow-up Tracker"
     | "Agent Activity Logs";
-  entityType: "company" | "contact" | "application" | "emailDraft" | "whatsappDraft" | "agentRun";
+  entityType:
+    | "company"
+    | "contact"
+    | "application"
+    | "emailDraft"
+    | "whatsappDraft"
+    | "interview"
+    | "followUp"
+    | "agentRun";
   lastColLetter: string;
   items: Array<{
     internalId: string;
@@ -501,6 +574,8 @@ export async function syncAppliedJobsTab(options: {
   matchByJobId: Map<string, JobMatchDocument>;
   contactById: Map<string, RecruiterContactDocument>;
   contactByJobId: Map<string, RecruiterContactDocument>;
+  followUpByAppId?: Map<string, FollowUpDocument>;
+  interviewByAppId?: Map<string, InterviewDocument>;
 }): Promise<{ created: number; updated: number }> {
   const submittedApps = options.applications.filter(
     (app) =>
@@ -530,7 +605,16 @@ export async function syncAppliedJobsTab(options: {
         options.contactByJobId.get(app.internalJobId) ??
         options.contactByJobId.get(String(app.jobId)) ??
         null;
-      const mapped = mapApplicationToAppliedJobsCells(app, linkedJob, linkedMatch, linkedContact);
+      const linkedFollowUp = options.followUpByAppId?.get(String(app._id)) ?? null;
+      const linkedInterview = options.interviewByAppId?.get(String(app._id)) ?? null;
+      const mapped = mapApplicationToAppliedJobsCells(
+        app,
+        linkedJob,
+        linkedMatch,
+        linkedContact,
+        linkedFollowUp,
+        linkedInterview,
+      );
       return {
         internalId: app.internalApplicationId,
         rawRow: mapped.rawRow,
@@ -619,4 +703,324 @@ export async function syncAgentActivityLogsTab(options: {
       };
     }),
   });
+}
+
+export async function syncInterviewTrackerTab(options: {
+  adapter: SheetsClientAdapter;
+  userId: Types.ObjectId;
+  spreadsheetId: string;
+  interviews: InterviewDocument[];
+}): Promise<{ created: number; updated: number; pulled: number; conflicts: number }> {
+  if (options.interviews.length === 0) {
+    return { created: 0, updated: 0, pulled: 0, conflicts: 0 };
+  }
+
+  const ranges = await options.adapter.batchGetValues(options.spreadsheetId, [
+    "'Interview Tracker'!A2:A",
+    "'Interview Tracker'!E2:G",
+    "'Interview Tracker'!O2:R",
+  ]);
+  const colA = ranges[0]?.values ?? [];
+  const colEtoG = ranges[1]?.values ?? [];
+  const colOtoR = ranges[2]?.values ?? [];
+
+  const sheetById = new Map<
+    string,
+    {
+      rowNumber: number;
+      interviewDate: string;
+      interviewTime: string;
+      timeZone: string;
+      feedback: string;
+      nextRound: string;
+      finalResult: string;
+      notes: string;
+    }
+  >();
+  for (let i = 0; i < colA.length; i++) {
+    const id = String(colA[i]?.[0] ?? "").trim();
+    if (!id) continue;
+    sheetById.set(id, {
+      rowNumber: i + 2,
+      interviewDate: String(colEtoG[i]?.[0] ?? "").trim(),
+      interviewTime: String(colEtoG[i]?.[1] ?? "").trim(),
+      timeZone: String(colEtoG[i]?.[2] ?? "").trim(),
+      feedback: String(colOtoR[i]?.[0] ?? "").trim(),
+      nextRound: String(colOtoR[i]?.[1] ?? "").trim(),
+      finalResult: String(colOtoR[i]?.[2] ?? "").trim(),
+      notes: String(colOtoR[i]?.[3] ?? "").trim(),
+    });
+  }
+
+  const existingRecords = await SpreadsheetSyncRecordModel.find({
+    userId: options.userId,
+    spreadsheetId: options.spreadsheetId,
+    worksheetName: "Interview Tracker",
+    entityType: "interview",
+  });
+  const recordById = new Map(existingRecords.map((r) => [r.entityInternalId, r]));
+
+  let pulled = 0;
+  let conflicts = 0;
+  const activeInterviews: InterviewDocument[] = [];
+
+  for (const interview of options.interviews) {
+    const sheetEntry = sheetById.get(interview.internalInterviewId);
+    const rec = recordById.get(interview.internalInterviewId);
+    if (sheetEntry && rec) {
+      const lastPulled = rec.lastPulledEditableValues ?? {};
+      const mongoEditable = {
+        interviewDate: interview.interviewDate,
+        interviewTime: interview.interviewTime ?? "",
+        feedback: interview.feedback ?? "",
+        nextRound: interview.nextRound ?? "",
+        finalResult: interview.finalResult ?? "Pending",
+        notes: interview.notes ?? "",
+      };
+      const sheetEditable = {
+        interviewDate: sheetEntry.interviewDate || mongoEditable.interviewDate,
+        interviewTime: sheetEntry.interviewTime || mongoEditable.interviewTime,
+        feedback: sheetEntry.feedback,
+        nextRound: sheetEntry.nextRound,
+        finalResult: sheetEntry.finalResult || mongoEditable.finalResult,
+        notes: sheetEntry.notes,
+      };
+      const sheetChanged =
+        sheetEditable.interviewDate !== (lastPulled.interviewDate ?? mongoEditable.interviewDate) ||
+        sheetEditable.interviewTime !== (lastPulled.interviewTime ?? mongoEditable.interviewTime) ||
+        sheetEditable.feedback !== (lastPulled.feedback ?? mongoEditable.feedback) ||
+        sheetEditable.nextRound !== (lastPulled.nextRound ?? mongoEditable.nextRound) ||
+        sheetEditable.finalResult !== (lastPulled.finalResult ?? mongoEditable.finalResult) ||
+        sheetEditable.notes !== (lastPulled.notes ?? mongoEditable.notes);
+
+      const mappedNow = mapInterviewToSheetsCells(interview);
+      const mongoChanged = mappedNow.hash !== rec.lastPushedHash;
+
+      if (sheetChanged && mongoChanged) {
+        rec.syncStatus = "Conflict";
+        rec.pendingConflictValues = sheetEditable;
+        rec.lastKnownRowNumber = sheetEntry.rowNumber;
+        await rec.save();
+        conflicts += 1;
+        continue;
+      }
+
+      if (sheetChanged && !mongoChanged) {
+        interview.interviewDate = sheetEditable.interviewDate;
+        interview.interviewTime = sheetEditable.interviewTime;
+        interview.feedback = sheetEditable.feedback;
+        interview.nextRound = sheetEditable.nextRound;
+        interview.finalResult = sheetEditable.finalResult;
+        interview.notes = sheetEditable.notes;
+        await interview.save();
+        pulled += 1;
+
+        await recordAuditLog({
+          actor: "User",
+          action: "SHEETS_TWO_WAY_PULL",
+          resourceType: "interview",
+          resourceId: interview.internalInterviewId,
+          outcome: "Allowed",
+          metadata: { sheetEditable },
+        });
+      }
+    }
+
+    if (rec?.syncStatus === "Conflict") continue;
+    activeInterviews.push(interview);
+  }
+
+  const pushCounts = await syncMappedTabRows({
+    adapter: options.adapter,
+    userId: options.userId,
+    spreadsheetId: options.spreadsheetId,
+    worksheetName: "Interview Tracker",
+    entityType: "interview",
+    lastColLetter: "R",
+    items: activeInterviews.map((iv) => {
+      const mapped = mapInterviewToSheetsCells(iv);
+      return {
+        internalId: iv.internalInterviewId,
+        rawRow: mapped.rawRow,
+        hyperlinkCells: mapped.hyperlinkCells,
+        hash: mapped.hash,
+        notes: iv.notes ?? "",
+      };
+    }),
+  });
+
+  // Refresh lastPulledEditableValues on synced interviews
+  for (const iv of activeInterviews) {
+    await SpreadsheetSyncRecordModel.updateOne(
+      {
+        userId: options.userId,
+        spreadsheetId: options.spreadsheetId,
+        worksheetName: "Interview Tracker",
+        entityInternalId: iv.internalInterviewId,
+      },
+      {
+        $set: {
+          lastPulledEditableValues: {
+            interviewDate: iv.interviewDate,
+            interviewTime: iv.interviewTime ?? "",
+            feedback: iv.feedback ?? "",
+            nextRound: iv.nextRound ?? "",
+            finalResult: iv.finalResult ?? "Pending",
+            notes: iv.notes ?? "",
+          },
+        },
+      },
+    );
+  }
+
+  return { ...pushCounts, pulled, conflicts };
+}
+
+export async function syncFollowUpTrackerTab(options: {
+  adapter: SheetsClientAdapter;
+  userId: Types.ObjectId;
+  spreadsheetId: string;
+  followUps: FollowUpDocument[];
+}): Promise<{ created: number; updated: number; pulled: number; conflicts: number }> {
+  if (options.followUps.length === 0) {
+    return { created: 0, updated: 0, pulled: 0, conflicts: 0 };
+  }
+
+  const ranges = await options.adapter.batchGetValues(options.spreadsheetId, [
+    "'Follow-up Tracker'!A2:A",
+    "'Follow-up Tracker'!H2:H",
+    "'Follow-up Tracker'!L2:M",
+  ]);
+  const colA = ranges[0]?.values ?? [];
+  const colH = ranges[1]?.values ?? [];
+  const colLtoM = ranges[2]?.values ?? [];
+
+  const sheetById = new Map<
+    string,
+    {
+      rowNumber: number;
+      nextFollowUpDate: string;
+      recruiterResponse: string;
+      notes: string;
+    }
+  >();
+  for (let i = 0; i < colA.length; i++) {
+    const id = String(colA[i]?.[0] ?? "").trim();
+    if (!id) continue;
+    sheetById.set(id, {
+      rowNumber: i + 2,
+      nextFollowUpDate: String(colH[i]?.[0] ?? "").trim(),
+      recruiterResponse: String(colLtoM[i]?.[0] ?? "").trim(),
+      notes: String(colLtoM[i]?.[1] ?? "").trim(),
+    });
+  }
+
+  const existingRecords = await SpreadsheetSyncRecordModel.find({
+    userId: options.userId,
+    spreadsheetId: options.spreadsheetId,
+    worksheetName: "Follow-up Tracker",
+    entityType: "followUp",
+  });
+  const recordById = new Map(existingRecords.map((r) => [r.entityInternalId, r]));
+
+  let pulled = 0;
+  let conflicts = 0;
+  const activeFollowUps: FollowUpDocument[] = [];
+
+  for (const fu of options.followUps) {
+    const sheetEntry = sheetById.get(fu.internalFollowUpId);
+    const rec = recordById.get(fu.internalFollowUpId);
+    if (sheetEntry && rec) {
+      const lastPulled = rec.lastPulledEditableValues ?? {};
+      const mongoEditable = {
+        nextFollowUpDate: fu.nextFollowUpDate,
+        recruiterResponse: fu.recruiterResponse || "No Response",
+        notes: fu.notes ?? "",
+      };
+      const sheetEditable = {
+        nextFollowUpDate: sheetEntry.nextFollowUpDate || mongoEditable.nextFollowUpDate,
+        recruiterResponse: sheetEntry.recruiterResponse || mongoEditable.recruiterResponse,
+        notes: sheetEntry.notes,
+      };
+      const sheetChanged =
+        sheetEditable.nextFollowUpDate !==
+          (lastPulled.nextFollowUpDate ?? mongoEditable.nextFollowUpDate) ||
+        sheetEditable.recruiterResponse !==
+          (lastPulled.recruiterResponse ?? mongoEditable.recruiterResponse) ||
+        sheetEditable.notes !== (lastPulled.notes ?? mongoEditable.notes);
+
+      const mappedNow = mapFollowUpToSheetsCells(fu);
+      const mongoChanged = mappedNow.hash !== rec.lastPushedHash;
+
+      if (sheetChanged && mongoChanged) {
+        rec.syncStatus = "Conflict";
+        rec.pendingConflictValues = sheetEditable;
+        rec.lastKnownRowNumber = sheetEntry.rowNumber;
+        await rec.save();
+        conflicts += 1;
+        continue;
+      }
+
+      if (sheetChanged && !mongoChanged) {
+        fu.nextFollowUpDate = sheetEditable.nextFollowUpDate;
+        fu.recruiterResponse = sheetEditable.recruiterResponse;
+        fu.notes = sheetEditable.notes;
+        await fu.save();
+        pulled += 1;
+
+        await recordAuditLog({
+          actor: "User",
+          action: "SHEETS_TWO_WAY_PULL",
+          resourceType: "followUp",
+          resourceId: fu.internalFollowUpId,
+          outcome: "Allowed",
+          metadata: { sheetEditable },
+        });
+      }
+    }
+
+    if (rec?.syncStatus === "Conflict") continue;
+    activeFollowUps.push(fu);
+  }
+
+  const pushCounts = await syncMappedTabRows({
+    adapter: options.adapter,
+    userId: options.userId,
+    spreadsheetId: options.spreadsheetId,
+    worksheetName: "Follow-up Tracker",
+    entityType: "followUp",
+    lastColLetter: "M",
+    items: activeFollowUps.map((fu) => {
+      const mapped = mapFollowUpToSheetsCells(fu);
+      return {
+        internalId: fu.internalFollowUpId,
+        rawRow: mapped.rawRow,
+        hyperlinkCells: [],
+        hash: mapped.hash,
+        notes: fu.notes ?? "",
+      };
+    }),
+  });
+
+  for (const fu of activeFollowUps) {
+    await SpreadsheetSyncRecordModel.updateOne(
+      {
+        userId: options.userId,
+        spreadsheetId: options.spreadsheetId,
+        worksheetName: "Follow-up Tracker",
+        entityInternalId: fu.internalFollowUpId,
+      },
+      {
+        $set: {
+          lastPulledEditableValues: {
+            nextFollowUpDate: fu.nextFollowUpDate,
+            recruiterResponse: fu.recruiterResponse || "No Response",
+            notes: fu.notes ?? "",
+          },
+        },
+      },
+    );
+  }
+
+  return { ...pushCounts, pulled, conflicts };
 }

@@ -24,15 +24,20 @@ import type {
   CompanyDto,
   ConfirmSubmittedApplicationInput,
   CreateAndResearchCompanyInput,
+  CreateFollowUpInput,
+  CreateInterviewInput,
   CreateRecruiterContactInput,
   DecideApprovalInput,
   EmergencyStatusDto,
   EvaluateBatchMatchesInput,
   EvaluateMatchInput,
   FillBrowserFormInput,
+  FollowUpDto,
+  GenerateFollowUpDraftInput,
   GenerateGmailDraftInput,
   GenerateWhatsappDraftInput,
   HealthResponseData,
+  InterviewDto,
   JobAlertImportInput,
   JobDiscoverInput,
   JobDto,
@@ -49,6 +54,8 @@ import type {
   ResolveSheetConflictInput,
   ResumeAiProposal,
   ResumeDto,
+  ScheduledJobDto,
+  SchedulerOverviewDto,
   SheetSyncConflictDto,
   SheetsStatusDto,
   SheetsSyncResultDto,
@@ -56,8 +63,11 @@ import type {
   UpdateApplicationInput,
   UpdateBrowserPolicyInput,
   UpdateDraftStatusInput,
+  UpdateFollowUpInput,
+  UpdateInterviewInput,
   UpdateJobInput,
   UpdateResumeInput,
+  UpdateSchedulesInput,
   VerifyBrowserInput,
   VerifyRecruiterContactInput,
 } from "@careerpilot/shared";
@@ -444,4 +454,64 @@ export const apiClient = {
     const q = sp.toString();
     return requestJson<AuditLogDto[]>(`/logs/audit${q ? `?${q}` : ""}`);
   },
+
+  listInterviews: () => requestJson<InterviewDto[]>("/interviews"),
+  createInterview: (
+    input: Partial<CreateInterviewInput> & { applicationId: string; interviewDate: string },
+  ) =>
+    requestJson<InterviewDto>("/interviews", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateInterview: (id: string, input: UpdateInterviewInput) =>
+    requestJson<InterviewDto>(`/interviews/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  deleteInterview: (id: string) =>
+    requestJson<{ deletedId: string }>(`/interviews/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  listFollowUps: () => requestJson<FollowUpDto[]>("/follow-ups"),
+  createFollowUp: (
+    input: Partial<CreateFollowUpInput> & { applicationId: string; nextFollowUpDate: string },
+  ) =>
+    requestJson<FollowUpDto>("/follow-ups", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  generateFollowUpDraft: (id: string, input: Partial<GenerateFollowUpDraftInput> = {}) =>
+    requestJson<FollowUpDto>(`/follow-ups/${encodeURIComponent(id)}/generate-draft`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateFollowUp: (id: string, input: UpdateFollowUpInput) =>
+    requestJson<FollowUpDto>(`/follow-ups/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  deleteFollowUp: (id: string) =>
+    requestJson<{ deletedId: string }>(`/follow-ups/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  getSchedulerOverview: () => requestJson<SchedulerOverviewDto>("/schedules"),
+  updateSchedules: (input: UpdateSchedulesInput) =>
+    requestJson<ScheduledJobDto[]>("/schedules", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+  pauseSchedule: (idOrKey: string) =>
+    requestJson<ScheduledJobDto>(`/schedules/${encodeURIComponent(idOrKey)}/pause`, {
+      method: "POST",
+    }),
+  resumeSchedule: (idOrKey: string) =>
+    requestJson<ScheduledJobDto>(`/schedules/${encodeURIComponent(idOrKey)}/resume`, {
+      method: "POST",
+    }),
+  triggerSchedule: (idOrKey: string) =>
+    requestJson<ScheduledJobDto>(`/schedules/${encodeURIComponent(idOrKey)}/trigger`, {
+      method: "POST",
+    }),
 };

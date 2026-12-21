@@ -1,3 +1,4 @@
+import { enforceAutoStopForTerminalApplications } from "../agents/followup/interviewFollowUpAgent.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import {
   applicationQueueStatusSchema,
@@ -115,6 +116,9 @@ applicationsRouter.patch(
       const owner = await getOrCreateLocalOwner();
       const id = typeof req.params.id === "string" ? req.params.id : "";
       const updated = await updateApplicationPackage(owner._id, id, req.body);
+      if (updated.applicationStatus === "Rejected" || updated.applicationStatus === "Withdrawn") {
+        await enforceAutoStopForTerminalApplications(owner._id);
+      }
       return sendSuccess(res, updated);
     } catch (err) {
       next(err);

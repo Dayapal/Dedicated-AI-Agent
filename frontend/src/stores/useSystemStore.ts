@@ -22,7 +22,7 @@ interface SystemState {
 export const useSystemStore = create<SystemState>((set, get) => ({
   health: null,
   overview: {
-    currentPhase: 13,
+    currentPhase: 14,
     operatingMode: "Review Mode",
     emergencyStopSupported: true,
     emergencyStopActive: false,
